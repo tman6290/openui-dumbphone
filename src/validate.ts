@@ -19,11 +19,8 @@ export function parseEntry(field: FieldSpec, raw: string): { value: unknown } | 
   if (typeof r.maxLength === "number" && input.length > r.maxLength) return { error: `Max ${r.maxLength} letters` };
   if (r.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input)) return { error: "Not an email" };
   if (r.url && !/^(https?:\/\/)?[\w-]+(\.[\w-]+)+\S*$/i.test(input)) return { error: "Not a link" };
-  if (r.pattern) {
-    try {
-      if (!new RegExp(r.pattern).test(input)) return { error: "Wrong format" };
-    } catch { /* a bad pattern from the model must not block the user */ }
-  }
+  // A `pattern` rule is ignored on purpose. It is a regular expression written by the model,
+  // and running one on caller input lets a crafted pattern stall the whole server.
   return { value: input };
 }
 

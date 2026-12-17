@@ -1,0 +1,7 @@
+.env*
+!.env.example
+node_modules
+.git
+public/vendor
+*.mp4
+*.webm

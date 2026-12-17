@@ -114,6 +114,7 @@ button.key:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px;
 .cta kbd { font: 600 14px "Geist Mono", ui-monospace, monospace; }
 .cta .ico { width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,.14); display: grid; place-items: center; transition: transform .5s var(--ease); }
 .cta:hover { transform: translateY(-1px); } .cta:hover .ico { transform: translate(2px, -1px) scale(1.06); } .cta:active { transform: scale(.97); }
+.legend span { white-space: nowrap; }
 .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--dim); }
 .legend b { font: 600 11.5px "Geist Mono", ui-monospace, monospace; color: var(--ink); background: rgba(255,255,255,.7); box-shadow: inset 0 0 0 1px var(--hair); border-radius: 6px; padding: 2px 6px; margin-right: 6px; }
 [hidden] { display: none !important; }
@@ -167,7 +168,14 @@ body.rec { padding-bottom: 104px; } body.rec .under, body.rec .pills { display: 
 body.rec #cap { display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: 92px; z-index: 6; align-items: center; justify-content: center; text-align: center; padding: 0 40px;
   font-size: 29px; font-weight: 540; letter-spacing: -.015em; background: linear-gradient(180deg, transparent, rgba(233,228,216,.96) 35%); transition: opacity .3s var(--ease); }
 #cap em { font-style: normal; color: var(--accent); }
-@media (max-width: 940px) { body { overflow: auto; padding: 16px; } .stage { grid-template-columns: 1fr; } .wire, .right { display: none; } }
+/* Narrow windows keep the comparison: the browser view and the reply stack under the handset. */
+@media (max-width: 940px) {
+  html, body { height: auto; } body { overflow: auto; padding: 16px; display: block; }
+  .stage { grid-template-columns: 1fr; gap: 22px; } .wire { display: none; } .left { padding: 18px 0 6px; }
+  .right { grid-template-rows: none; } .browser { height: 460px; } .row { grid-template-columns: 1fr; } .source { height: 320px; }
+  .stats .core { flex-direction: row; }
+  .legend { flex-wrap: wrap; justify-content: center; gap: 8px 14px; } .under { height: auto; min-height: 46px; } .mark span { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; } .rise { opacity: 1; transform: none; filter: none; } }
 </style>
 </head>
@@ -260,7 +268,7 @@ function draw() {
     view.innerHTML = S.dial ? `<div class="clock">${esc(S.dial)}</div>` : `<div class="clock">${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}</div><div class="sub">No internet</div>`;
     $("softL").textContent = S.dial ? "Call" : "Menu"; $("softR").textContent = S.dial ? "Clear" : "Names"; S.painted = "";
   } else if (S.mode === "wait") {
-    view.innerHTML = `<div>USSD code running<span class="dots"></span></div>`;
+    view.innerHTML = `<div>${esc(S.waitNote || "USSD code running")}<span class="dots"></span></div>`;
     $("softL").textContent = ""; $("softR").textContent = "Cancel"; S.painted = "";
   } else {
     // Repaint row by row only when the screen text is new, so typing does not replay it.
@@ -272,8 +280,8 @@ function draw() {
 }
 
 async function request() {
-  S.mode = "wait"; draw();
-  const body = new URLSearchParams({ sessionId: S.sessionId, serviceCode: S.dial || "*384#", phoneNumber: "+15550100", networkCode: "99999", text: S.replies.join("*"), waitMs: "40000" });
+  S.mode = "wait"; S.waitNote = ""; draw();
+  const body = new URLSearchParams({ sessionId: S.sessionId, serviceCode: S.dial || "*384#", phoneNumber: "+15550100", networkCode: "99999", text: S.replies.join("*"), simulator: "1", waitMs: "40000" });
   try {
     const text = await (await fetch("/ussd", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body })).text();
     if (S.mode !== "wait") return; // hung up meanwhile
@@ -295,7 +303,8 @@ function press(k) {
     if (k === "clear") S.dial = S.dial.slice(0, -1);
     else if (k === "call") {
       if (/^\*\d+(\*\d+)*#$/.test(S.dial)) {
-        S.sessionId = "sim-" + Math.random().toString(36).slice(2, 12);
+        // Unguessable, since the id is all that guards this call's side panel.
+        S.sessionId = "sim-" + (crypto.randomUUID ? crypto.randomUUID() : [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join(""));
         S.replies = S.dial.slice(1, -1).split("*").slice(1); // *384*2# dials straight into option 2
         S.trips = 0; request(); return;
       }
@@ -355,13 +364,26 @@ function highlight(src) {
     .replace(/\b([A-Z][A-Za-z0-9]*)\(/g, '<span class="cmp">$1</span>(').replace(/(@[A-Za-z]+)/g, '<span class="act">$1</span>');
 }
 function pushReact() { if (reactReady) $("react").contentWindow.postMessage({ type: "openui", source: lastSource || "", streaming: !!lastStreaming, state: JSON.parse(lastState) }, location.origin); }
-window.addEventListener("message", (e) => { if (e.origin === location.origin && e.data && e.data.type === "openui-ready") { reactReady = true; pushReact(); } });
+window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin || !e.data) return;
+  if (e.data.type === "openui-ready") { reactReady = true; pushReact(); }
+  // A click on a button in the browser view presses the matching digit on the phone.
+  if (e.data.type === "openui-click" && S.mode === "ussd") {
+    const want = String(e.data.label || "").trim().toLowerCase();
+    const hit = want && S.body.split("\n").map((l) => l.match(/^([1-8])\.(.+)$/)).find((m) => m && m[2].trim().toLowerCase() === want);
+    if (hit) { commitTap(); S.input = hit[1]; flash(hit[1]); draw(); setTimeout(() => { flash("call"); press("call"); }, 220); }
+  }
+});
 async function peek() {
   if (!S.sessionId || document.body.classList.contains("solo")) return;
   try {
     const r = await (await fetch("/peek?sessionId=" + encodeURIComponent(S.sessionId))).json();
     document.body.classList.toggle("live", !!r.streaming);
     drawTools(r.tools || []);
+    // While the phone waits, its screen names the lookup in progress.
+    const running = (r.tools || []).find((t) => t.status === "running");
+    const note = running ? "Looking up live data" : "";
+    if (S.mode === "wait" && note !== (S.waitNote || "")) { S.waitNote = note; draw(); }
     $("srcNote").textContent = r.live ? "OpenUI Lang, live data by Monid" : "OpenUI Lang";
     const state = JSON.stringify(r.state || {});
     if (r.source === lastSource && r.streaming === lastStreaming && state === lastState) return;

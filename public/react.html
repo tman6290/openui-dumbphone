@@ -10,7 +10,9 @@
   html, body { margin: 0; background: #fff; color: #1a1815; }
   body { padding: 22px 24px 40px; font-family: "Geist", ui-sans-serif, system-ui, sans-serif; }
   ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: #d9d4cb; border-radius: 8px; }
-  #root { max-width: 680px; margin: 0 auto; pointer-events: none; transition: opacity .5s cubic-bezier(.32,.72,0,1), transform .5s cubic-bezier(.32,.72,0,1); }
+  #root { max-width: 680px; margin: 0 auto; transition: opacity .5s cubic-bezier(.32,.72,0,1), transform .5s cubic-bezier(.32,.72,0,1); }
+  /* Typing happens on the phone. Buttons and tabs here can be clicked: the phone follows. */
+  #root input, #root textarea, #root select, #root label { pointer-events: none; }
   #root.swap { opacity: 0; transform: translateY(10px); }
   #empty { color: #9a948a; font-size: 14px; text-align: center; margin-top: 30vh; }
 </style>
@@ -31,6 +33,10 @@
     last = e.data.source || "";
     if (fresh) { const r = document.getElementById("root"); r.classList.add("swap"); requestAnimationFrame(() => requestAnimationFrame(() => r.classList.remove("swap"))); }
   });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("button, [role=tab]");
+    if (b) parent.postMessage({ type: "openui-click", label: b.textContent }, location.origin);
+  }, true);
   parent.postMessage({ type: "openui-ready" }, location.origin);
 </script>
 </body>

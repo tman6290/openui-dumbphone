@@ -2,63 +2,31 @@
 // the built-in handset simulator calls the same endpoint.
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openAiCompatible, recorded } from "./llm.js";
+import { BUSY, Limits } from "./limits.js";
+import { openAiCompatible, recorded, type Tool } from "./llm.js";
 import { LIVE_DATA_NOTE, monidTools } from "./monid.js";
 import { HOME, HOME_LIVE, library, systemPrompt } from "./prompt.js";
-import { Session } from "./session.js";
+import { Session, type Model } from "./session.js";
 import { smsGateSender, smsGateway } from "./sms.js";
 
-try { process.loadEnvFile(); } catch { /* no .env file */ }
-
-const PORT = Number(process.env.PORT ?? 3000);
-const LIMIT = Number(process.env.USSD_LIMIT ?? 160);
-const DEADLINE = Number(process.env.USSD_DEADLINE_MS ?? 9000);
-// OpenUI Cloud is the default (free models, key from `npx @openuidev/cli generate-api-key`).
-// Any OpenAI-compatible endpoint works through LLM_BASE_URL + LLM_API_KEY + LLM_MODEL.
-const apiKey = process.env.LLM_API_KEY || process.env.THESYS_API_KEY || "";
-const baseUrl = process.env.LLM_BASE_URL || "https://api.thesys.dev/v1";
-const modelName = process.env.LLM_MODEL || "google/gemini-4-hydrogen-free";
-
-// A phone call is waiting on the answer, so the model is asked not to deliberate for long.
-const effort = process.env.LLM_REASONING_EFFORT ?? "minimal";
-const extra = effort ? { reasoning_effort: effort } : undefined;
-
-// With a Monid key the model can look up live data (web search and any data API Monid lists).
-const monidKey = process.env.MONID_API_KEY || "";
-const live = Boolean(apiKey && monidKey);
-const tools = live ? monidTools({ apiKey: monidKey, maxUsdPerCall: Number(process.env.MONID_MAX_USD ?? 0.06) }) : undefined;
-const home = live ? HOME_LIVE : HOME;
-
-const model = apiKey
-  ? openAiCompatible({ baseUrl, apiKey, model: modelName, system: live ? systemPrompt + "\n" + LIVE_DATA_NOTE : systemPrompt, extra, tools })
-  : recorded();
-
-// Optional: the same menus over SMS, through an Android phone running SMS Gateway for Android.
-const smsUser = process.env.SMS_GATE_USER || "", smsPass = process.env.SMS_GATE_PASS || "";
-const sms = smsUser && smsPass
-  ? smsGateway({
-      // Nothing times out on SMS, so each text waits for a full first screen.
-      newSession: () => new Session({ library, model, home, limit: LIMIT, deadlineMs: Number(process.env.SMS_DEADLINE_MS ?? 45000) }),
-      send: smsGateSender(smsUser, smsPass, process.env.SMS_GATE_URL || undefined),
-      allow: (process.env.SMS_ALLOW ?? "").split(",").map((n) => n.trim()).filter(Boolean),
-      signingKey: process.env.SMS_GATE_SIGNING_KEY || undefined,
-    })
-  : null;
-
-interface Call {
-  session: Session;
-  /** The cumulative text the gateway sent last time: "1*2*hello". */
-  seen: string;
-}
-const calls = new Map<string, Call>();
+const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
+const MAX_BODY = 20_000;
+const MAX_SESSIONS = 500;
 const SESSION_TTL = 10 * 60_000;
-setInterval(() => {
-  const now = Date.now();
-  for (const [id, c] of calls) if (now - c.session.lastSeen > SESSION_TTL) calls.delete(id);
-}, 60_000).unref();
+// The page and its bundle come from this server alone. Inline script and style are the page's own.
+const HEADERS = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+};
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
 
 /**
  * Africa's Talking sends every reply of the call joined with "*". The newest
@@ -71,85 +39,214 @@ export function newestInput(seen: string, text: string): string {
   return text.slice(text.lastIndexOf("*") + 1);
 }
 
-async function ussd(params: URLSearchParams): Promise<string> {
-  const id = params.get("sessionId") ?? "";
-  const text = params.get("text") ?? "";
-  if (!id) return "END Missing sessionId";
-  let call = calls.get(id);
-  let input: string | null;
-  if (!call) {
-    call = { session: new Session({ library, model, home, limit: LIMIT, deadlineMs: DEADLINE }), seen: "" };
-    calls.set(id, call);
-    // Dialling *code*1# arrives as a first request that already carries input.
-    input = text || null;
-  } else input = newestInput(call.seen, text);
-  call.seen = text;
-  // A carrier gateway drops a call that waits too long, so DEADLINE is short. A client with
-  // no such limit, like the built-in simulator, may ask the server to hold the reply longer.
-  const patience = Math.min(Number(params.get("waitMs")) || DEADLINE, 60_000);
-  const screen = await call.session.handle(input, patience);
-  return `CON ${screen}`;
-}
-
-const body = (req: IncomingMessage) =>
-  new Promise<string>((resolve, reject) => {
-    let data = "";
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    let data = "", done = false;
+    const fail = (err: Error) => { if (!done) { done = true; reject(err); } };
     req.on("data", (c) => {
       data += c;
-      if (data.length > 20_000) req.destroy();
+      if (data.length > MAX_BODY) { fail(new HttpError(413, "Too large")); req.resume(); }
     });
-    req.on("end", () => resolve(data));
-    req.on("error", reject);
+    req.on("end", () => { if (!done) { done = true; resolve(data); } });
+    req.on("error", fail);
+    req.on("close", () => fail(new HttpError(400, "Closed early")));
   });
-
-const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
-
-function serveStatic(path: string, res: ServerResponse) {
-  const rel = normalize(path === "/" ? "/index.html" : path).replace(/^(\.\.[/\\])+/, "");
-  const file = join(PUBLIC, rel);
-  if (!file.startsWith(PUBLIC) || !existsSync(file)) { res.writeHead(404).end("Not found"); return; }
-  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
 }
 
-const server = createServer(async (req, res) => {
+function serveStatic(path: string, res: ServerResponse, head: boolean) {
+  const rel = normalize(path === "/" ? "/index.html" : path).replace(/^(\.\.[/\\])+/, "");
+  const file = join(PUBLIC, rel);
+  let content: Buffer;
   try {
-    const url = new URL(req.url ?? "/", "http://x");
-    if (req.method === "POST" && url.pathname === "/ussd") {
-      const raw = await body(req);
-      const params = (req.headers["content-type"] ?? "").includes("json") ? new URLSearchParams(JSON.parse(raw || "{}")) : new URLSearchParams(raw);
-      const out = await ussd(params);
-      res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end(out);
-      return;
-    }
-    if (req.method === "POST" && url.pathname === "/sms") {
-      if (!sms) { res.writeHead(404).end("SMS is off"); return; }
-      res.writeHead(sms.webhook(await body(req), req.headers)).end();
-      return;
-    }
-    // What the model sent for a call, for the simulator's side panel.
-    if (req.method === "GET" && url.pathname === "/peek") {
-      const call = calls.get(url.searchParams.get("sessionId") ?? "");
-      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(
-        JSON.stringify(call ? { source: call.session.src, streaming: call.session.streaming, state: call.session.state, tools: call.session.tools, live } : { source: "", streaming: false, state: {}, tools: [], live }),
-      );
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/health") { res.writeHead(200).end("ok"); return; }
-    if (req.method === "GET") { serveStatic(url.pathname, res); return; }
-    res.writeHead(405).end();
-  } catch (err) {
-    console.error(err);
-    res.writeHead(200, { "content-type": "text/plain" }).end("END Something went wrong. Dial again.");
+    if (!file.startsWith(PUBLIC) || !statSync(file).isFile()) throw new Error("not a file");
+    content = readFileSync(file);
+  } catch {
+    res.writeHead(404, HEADERS).end("Not found");
+    return;
   }
-});
+  res.writeHead(200, { ...HEADERS, "content-type": TYPES[extname(file)] ?? "application/octet-stream", "content-length": content.length }).end(head ? undefined : content);
+}
+
+export interface AppConfig {
+  env?: Record<string, string | undefined>;
+  /** Replaces the model the environment would pick. Tests pass a scripted one. */
+  model?: Model;
+  /** Replaces the SMS sender. Tests collect the texts. */
+  sendSms?: (to: string, text: string) => Promise<void>;
+  log?: (line: string) => void;
+}
+
+/** Builds the request handler from settings. Nothing listens until the caller starts a server. */
+export function createApp(cfg: AppConfig = {}) {
+  const env = cfg.env ?? process.env;
+  const log = cfg.log ?? console.log;
+  const num = (key: string, fallback: number) => (Number.isFinite(Number(env[key])) && env[key] ? Number(env[key]) : fallback);
+
+  const LIMIT = num("USSD_LIMIT", 160);
+  const DEADLINE = num("USSD_DEADLINE_MS", 9000);
+  // OpenUI Cloud is the default (free models, key from `npx @openuidev/cli generate-api-key`).
+  // Any OpenAI-compatible endpoint works through LLM_BASE_URL + LLM_API_KEY + LLM_MODEL.
+  const apiKey = env.LLM_API_KEY || env.THESYS_API_KEY || "";
+  const baseUrl = env.LLM_BASE_URL || "https://api.thesys.dev/v1";
+  const modelName = env.LLM_MODEL || "google/gemini-4-hydrogen-free";
+  // A phone call is waiting on the answer, so the model is asked not to deliberate for long.
+  const effort = env.LLM_REASONING_EFFORT ?? "minimal";
+
+  const limits = new Limits({
+    perCaller: num("RATE_QUESTIONS", 10),
+    windowMs: num("RATE_WINDOW_MS", 10 * 60_000),
+    dailyQuestions: num("DAILY_QUESTIONS", 300),
+    dailyLookups: num("DAILY_LOOKUPS", 100),
+  });
+
+  // With a Monid key the model can look up live data (web search and any data API Monid lists).
+  const monidKey = env.MONID_API_KEY || "";
+  const live = Boolean((apiKey || cfg.model) && monidKey);
+  const tools: Tool[] | undefined = live
+    ? monidTools({ apiKey: monidKey, maxUsdPerCall: num("MONID_MAX_USD", 0.06) }).map((t) => ({
+        ...t,
+        // Every lookup costs money, so each one draws on the day's budget.
+        run: (args, signal) => (limits.lookup() ? t.run(args, signal) : Promise.resolve("Lookups are used up for today. Answer from what you know and say it may be out of date.")),
+      }))
+    : undefined;
+  const home = live ? HOME_LIVE : HOME;
+  const model: Model =
+    cfg.model ??
+    (apiKey
+      ? openAiCompatible({ baseUrl, apiKey, model: modelName, system: live ? systemPrompt + "\n" + LIVE_DATA_NOTE : systemPrompt, extra: effort ? { reasoning_effort: effort } : undefined, tools })
+      : recorded());
+
+  const newSession = (caller: string | null, deadlineMs: number) =>
+    new Session({ library, model, home, limit: LIMIT, deadlineMs, gate: () => limits.question(caller) });
+
+  // ----- SMS: the same menus through an Android phone running SMS Gateway for Android -----
+  const smsUser = env.SMS_GATE_USER || "", smsPass = env.SMS_GATE_PASS || "";
+  const smsAllow = (env.SMS_ALLOW ?? "").split(",").map((n) => n.trim()).filter(Boolean);
+  const smsKey = env.SMS_GATE_SIGNING_KEY || "";
+  const smsOpen = env.SMS_OPEN === "1";
+  let smsOff = "off (set SMS_GATE_USER and SMS_GATE_PASS to turn it on)";
+  let sms: ReturnType<typeof smsGateway> | null = null;
+  if (cfg.sendSms || (smsUser && smsPass)) {
+    // An unsigned webhook lets anyone make the Android text any number, and an open
+    // allow list answers every promo text the SIM receives. Both must be set.
+    if (!smsOpen && (!smsKey || !smsAllow.length)) smsOff = "off (set SMS_GATE_SIGNING_KEY and SMS_ALLOW, or SMS_OPEN=1 to answer anyone)";
+    else
+      sms = smsGateway({
+        // Nothing times out on SMS, so each text waits for a full first screen.
+        newSession: (from) => newSession("sms:" + from, num("SMS_DEADLINE_MS", 90_000)),
+        send: cfg.sendSms ?? smsGateSender(smsUser, smsPass, env.SMS_GATE_URL || undefined),
+        allow: smsAllow,
+        signingKey: smsKey || undefined,
+        maxChats: MAX_SESSIONS,
+      });
+  }
+
+  // ----- USSD -----
+  interface Call {
+    session: Session;
+    /** The cumulative text the gateway sent last time: "1*2*hello". */
+    seen: string;
+    /** Opened by the built-in simulator, which has no carrier in the way. */
+    simulator: boolean;
+  }
+  const calls = new Map<string, Call>();
+  const sweep = setInterval(() => {
+    const now = Date.now();
+    for (const [id, c] of calls) if (now - c.session.lastSeen > SESSION_TTL) calls.delete(id);
+  }, 60_000);
+  sweep.unref();
+
+  async function ussd(params: URLSearchParams, caller: string | null): Promise<string> {
+    const id = (params.get("sessionId") ?? "").slice(0, 100);
+    const text = (params.get("text") ?? "").slice(0, 2000);
+    if (!id) return "END Missing sessionId";
+    let call = calls.get(id);
+    let input: string | null;
+    if (!call) {
+      if (calls.size >= MAX_SESSIONS) return `END ${BUSY}`;
+      call = { session: newSession(caller, DEADLINE), seen: "", simulator: params.get("simulator") === "1" };
+      calls.set(id, call);
+      // Dialling *code*1# arrives as a first request that already carries input.
+      input = text || null;
+    } else input = newestInput(call.seen, text);
+    call.seen = text;
+    // A carrier gateway drops a call that waits too long, so DEADLINE is short. The
+    // simulator has no such limit and may ask the server to hold the reply longer.
+    const patience = call.simulator ? Math.min(Number(params.get("waitMs")) || DEADLINE, 60_000) : DEADLINE;
+    return `CON ${await call.session.handle(input, patience)}`;
+  }
+
+  // With PUBLIC_PATHS set, a request that came through a proxy or tunnel reaches those
+  // paths only. "PUBLIC_PATHS=/sms" opens the SMS webhook and keeps the rest on this machine.
+  const publicPaths = (env.PUBLIC_PATHS ?? "").split(",").map((p) => p.trim()).filter(Boolean);
+  const forwarded = (req: IncomingMessage) => Boolean(req.headers["x-forwarded-for"] || req.headers["cf-connecting-ip"] || req.headers["forwarded"]);
+  /** Who to count questions against. A direct request from this machine is not counted. */
+  function callerOf(req: IncomingMessage): string | null {
+    const via = String(req.headers["cf-connecting-ip"] ?? "") || String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim();
+    if (via) return "ip:" + via;
+    const ip = req.socket.remoteAddress ?? "";
+    return /^(::1|::ffff:127\.|127\.)/.test(ip) ? null : "ip:" + ip;
+  }
+
+  async function handler(req: IncomingMessage, res: ServerResponse) {
+    const url = new URL(req.url ?? "/", "http://x");
+    const path = url.pathname;
+    try {
+      if (publicPaths.length && forwarded(req) && !publicPaths.includes(path)) { res.writeHead(404, HEADERS).end("Not found"); return; }
+      if (req.method === "POST" && path === "/ussd") {
+        const raw = await readBody(req);
+        let params: URLSearchParams;
+        try { params = (req.headers["content-type"] ?? "").includes("json") ? new URLSearchParams(JSON.parse(raw || "{}")) : new URLSearchParams(raw); }
+        catch { throw new HttpError(400, "Bad body"); }
+        const out = await ussd(params, callerOf(req));
+        res.writeHead(200, { ...HEADERS, "content-type": "text/plain; charset=utf-8" }).end(out);
+        return;
+      }
+      if (req.method === "POST" && path === "/sms") {
+        if (!sms) { res.writeHead(404, HEADERS).end("SMS is off"); return; }
+        res.writeHead(sms.webhook(await readBody(req), req.headers), HEADERS).end();
+        return;
+      }
+      // What the model sent for a call, for the simulator's side panel. Real callers are not shown.
+      if (req.method === "GET" && path === "/peek") {
+        const call = calls.get(url.searchParams.get("sessionId") ?? "");
+        const s = call?.simulator ? call.session : null;
+        res.writeHead(200, { ...HEADERS, "content-type": "application/json", "cache-control": "no-store" }).end(
+          JSON.stringify(s ? { source: s.src, streaming: s.streaming, state: s.state, tools: s.tools, live } : { source: "", streaming: false, state: {}, tools: [], live }),
+        );
+        return;
+      }
+      if ((req.method === "GET" || req.method === "HEAD") && path === "/health") { res.writeHead(200, HEADERS).end(req.method === "HEAD" ? undefined : "ok"); return; }
+      if (req.method === "GET" || req.method === "HEAD") { serveStatic(path, res, req.method === "HEAD"); return; }
+      res.writeHead(405, HEADERS).end();
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 500;
+      if (status === 500) console.error(err);
+      if (res.headersSent) { res.end(); return; }
+      // A phone gateway shows the body to the caller, so /ussd always answers in its format.
+      if (path === "/ussd" && status === 500) res.writeHead(200, { "content-type": "text/plain" }).end("END Something went wrong. Dial again.");
+      else res.writeHead(status, HEADERS).end(err instanceof HttpError ? err.message : "Server error");
+    }
+  }
+
+  function banner(port: number) {
+    log(`Handset simulator  http://localhost:${port}`);
+    log(`USSD callback      POST http://localhost:${port}/ussd`);
+    log(apiKey ? `Model              ${modelName} via ${baseUrl}` : "Model              recorded answers (set LLM_API_KEY for a live model)");
+    log(sms ? `SMS webhook        POST http://localhost:${port}/sms` : `SMS                ${smsOff}`);
+    log(live ? "Live data          Monid (web search and data APIs)" : "Live data          off (set MONID_API_KEY to turn it on)");
+    if (publicPaths.length) log(`Public paths       ${publicPaths.join(", ")}`);
+  }
+
+  return { handler, banner, smsOn: Boolean(sms), close: () => clearInterval(sweep) };
+}
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  server.listen(PORT, () => {
-    console.log(`Handset simulator  http://localhost:${PORT}`);
-    console.log(`USSD callback      POST http://localhost:${PORT}/ussd`);
-    console.log(apiKey ? `Model              ${modelName} via ${baseUrl}` : "Model              recorded answers (set LLM_API_KEY for a live model)");
-    console.log(sms ? `SMS webhook        POST http://localhost:${PORT}/sms` : "SMS                off (set SMS_GATE_USER and SMS_GATE_PASS to turn it on)");
-    console.log(live ? "Live data          Monid (web search and data APIs)" : "Live data          off (set MONID_API_KEY to turn it on)");
-  });
+  try { process.loadEnvFile(); } catch { /* no .env file */ }
+  // One bad request must not take every caller's session down with it.
+  process.on("unhandledRejection", (err) => console.error("unhandled rejection", err));
+  process.on("uncaughtException", (err) => console.error("uncaught exception", err));
+  const port = Number(process.env.PORT ?? 3000);
+  const app = createApp();
+  createServer((req, res) => void app.handler(req, res)).listen(port, () => app.banner(port));
 }

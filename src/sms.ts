@@ -4,10 +4,11 @@
 // One screen is one 160-character SMS, so the renderer needs no changes.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { gsmLength } from "./gsm.js";
 import type { Session } from "./session.js";
 
 export interface SmsConfig {
-  newSession: () => Session;
+  newSession: (from: string) => Session;
   /** Delivers one text. The default posts to the SMS Gateway for Android cloud API. */
   send: (to: string, text: string) => Promise<void>;
   /** Only these numbers get answers. Empty means anyone who texts the SIM. */
@@ -15,7 +16,11 @@ export interface SmsConfig {
   /** Webhook signing key from the app (Settings, Webhooks). Unsigned requests are refused when set. */
   signingKey?: string;
   ttlMs?: number;
+  /** Conversations held at once. Past this, new numbers get a busy text. */
+  maxChats?: number;
 }
+
+const HINT = "0 back, 00 home, or type a question.";
 
 const digits = (n: string) => n.replace(/\D/g, "").replace(/^0+/, "");
 /** "+234 803 ..." and "0803 ..." are the same caller. */
@@ -23,6 +28,9 @@ const sameNumber = (a: string, b: string) => {
   const x = digits(a), y = digits(b);
   return x.length >= 7 && y.length >= 7 && (x.endsWith(y.slice(-10)) || y.endsWith(x.slice(-10)));
 };
+
+/** The longer text when it fits in one SMS, else the plain one. */
+const fit = (long: string, plain: string) => (gsmLength(long) <= 160 ? long : plain);
 
 const GREETING = /^(hi|hello|hey|menu|start|home|\*\d+#)$/i;
 
@@ -49,12 +57,24 @@ export function smsGateway(cfg: SmsConfig) {
     const key = digits(from).slice(-10);
     let chat = chats.get(key);
     const fresh = !chat;
-    if (!chat) chats.set(key, (chat = { session: cfg.newSession(), queue: Promise.resolve() }));
+    if (!chat) {
+      if (chats.size >= (cfg.maxChats ?? 500)) return cfg.send(from, "Busy. Try again later.").catch((err) => console.error("sms", err));
+      chats.set(key, (chat = { session: cfg.newSession(key), queue: Promise.resolve() }));
+    }
     const c = chat;
     c.queue = c.queue
       .then(async () => {
         const input = text.trim();
-        const screen = await c.session.handle(fresh && (!input || GREETING.test(input)) ? null : input);
+        let screen: string;
+        if (fresh && /^[\d*#]+$/.test(input)) {
+          // A digit that answers a menu from an expired conversation must not pick from the new one.
+          const menu = await c.session.handle(null);
+          screen = fit(`Session ended.\n${menu}`, menu);
+        } else if (fresh && (!input || GREETING.test(input))) {
+          // The first text of a conversation also names the keys the menus never mention.
+          const menu = await c.session.handle(null);
+          screen = fit(`${menu}\n${HINT}`, menu);
+        } else screen = await c.session.handle(input);
         await cfg.send(from, screen);
       })
       .catch((err) => console.error("sms", err));

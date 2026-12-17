@@ -12,7 +12,7 @@
     "demo:record": "node scripts/record.mjs"
   },
   "keywords": [],
-  "author": "",
+  "author": "Tofa (https://github.com/tman6290)",
   "license": "MIT",
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

@@ -12,6 +12,9 @@ export interface MonidConfig {
   maxUsdPerCall?: number;
 }
 
+/** Listed price of search1api /search, per call. */
+const WEB_SEARCH_USD = 0.001;
+
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + " ...[cut]" : s);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -113,7 +116,8 @@ export function monidTools(cfg: MonidConfig): Tool[] {
     },
   };
 
-  return [webSearch, findData, runData];
+  // The search endpoint has a fixed listed price, checked against the same cap as discovered sources.
+  return WEB_SEARCH_USD <= cap ? [webSearch, findData, runData] : [findData, runData];
 }
 
 /** Added to the system prompt when the tools are on. */

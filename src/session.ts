@@ -34,7 +34,14 @@ export interface SessionConfig {
   limit?: number;
   /** How long one keypress may wait for the model before a partial screen is sent. */
   deadlineMs?: number;
+  /** Asked before each model call. A string refuses the question and is shown to the caller. */
+  gate?: () => string | null;
 }
+
+/** One screen holds 160 characters, so nothing a caller types needs to be longer. */
+export const MAX_INPUT = 160;
+/** Turns of conversation sent to the model with each question. */
+const MAX_TURNS = 6;
 
 type ScreenFrame = { t: "screen"; path: number[]; page: number };
 type FormFrame = { t: "form"; path: number[]; step: number; page: number; sub: number; pending?: string; auto?: boolean };
@@ -46,6 +53,10 @@ type Ref =
   | { r: "toggle"; value: string }
   | { r: "done" }
   | { r: "button"; index: number };
+
+function siteOf(link: string): string {
+  try { return new URL(/^[a-z]+:/i.test(link) ? link : "https://" + link).hostname.slice(0, 60); } catch { return "not shown"; }
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -117,6 +128,8 @@ export class Session {
 
   /** Send a message to the model and start streaming its OpenUI reply. */
   ask(message: string, context?: unknown) {
+    const refusal = this.cfg.gate?.();
+    if (refusal) { this.notice = refusal; return; }
     this.abort?.abort();
     if (!this.atHome && !this.streaming && !this.failed) this.past.push(this.src);
     const content = context === undefined ? message : `${message}\n\n<context>${JSON.stringify(context)}</context>`;
@@ -129,25 +142,35 @@ export class Session {
     const tools: ToolEvent[] = (this.tools = []);
     this.mountRuntime();
     const abort = (this.abort = new AbortController());
-    const messages = this.history.slice();
-    let buffer = "";
-    this.cfg
-      .model(messages, (delta) => {
+    // Old turns are left out, so a long call does not grow every request.
+    let messages = this.history.slice(-MAX_TURNS);
+    if (messages[0]?.role === "assistant") messages = messages.slice(1);
+    const run = () => {
+      let buffer = "";
+      this.src = "";
+      tools.length = 0;
+      return this.cfg.model(messages, (delta) => {
         if (abort.signal.aborted) return;
         buffer += delta;
         this.src = stripFence(buffer);
       }, abort.signal, (event) => {
         if (!abort.signal.aborted && !tools.includes(event)) tools.push(event);
-      })
+      });
+    };
+    run()
+      // One retry covers a dropped connection or a stalled stream.
+      .catch((err) => { if (abort.signal.aborted) throw err; return run(); })
       .then(() => {
         if (abort.signal.aborted) return;
         this.streaming = false;
         this.history.push({ role: "assistant", content: this.src });
       })
-      .catch((err) => {
+      .catch(() => {
         if (abort.signal.aborted) return;
+        // Leave something to press: the same question again, or back.
         this.streaming = false;
-        this.failed = String(err?.message ?? err).slice(0, 60);
+        this.failed = "no answer";
+        this.src = `root = Stack([msg, again])\nmsg = TextContent("No answer came back. The AI service may be busy.")\nagain = Buttons([Button("Try again", @ToAssistant(${JSON.stringify(message)}))])\n`;
       });
   }
 
@@ -265,7 +288,9 @@ export class Session {
     this.events = [];
     const talk = events.find((e) => e.type === "continue_conversation");
     const url = events.find((e) => e.type === "open_url");
-    if (url?.params?.url) this.notice = `Link: ${url.params.url}`;
+    // A keypad phone cannot open a link. Show where it points, and only the site name:
+    // a full address could carry anything a looked-up page planted in the answer.
+    if (url?.params?.url) this.notice = `Link: ${siteOf(String(url.params.url))}`;
     if (talk) {
       const form = simplifyFormState(talk.formState);
       const params = talk.params && Object.keys(talk.params).length ? talk.params : undefined;
@@ -306,8 +331,8 @@ export class Session {
       else if (block.k === "action") await this.fire(block.label, block.formName, block.action);
       return;
     }
-    // Anything that is not a menu choice is a new question for the model.
-    if (input.length >= 3 && /[a-z]/i.test(input)) { this.ask(input); return; }
+    // Anything that is not a key on the menu is a new question for the model: "2+2", "ok", "why".
+    if (!/^[\d*#]*$/.test(input)) { this.ask(input); return; }
     this.notice = "Not an option.";
   }
 
@@ -392,7 +417,7 @@ export class Session {
     const started = Date.now();
     this.waitMs = waitMs;
     this.notice = "";
-    const text = input?.trim() ?? "";
+    const text = (input?.trim() ?? "").slice(0, MAX_INPUT);
     if (text) {
       const root = this.rootScreen();
       const top = this.stack[this.stack.length - 1];

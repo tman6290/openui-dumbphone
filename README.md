@@ -1,6 +1,6 @@
 # OpenUI on a dumb phone
 
-Generative UI on a phone with no apps, no browser and no internet.
+Generative UI on a phone that has no browser.
 
 The model answers in **OpenUI Lang**, using OpenUI's standard component library, unmodified. This project is a renderer that draws that answer as **USSD menus**: the `*123#` screens every GSM phone since the 1990s can show. Tabs become numbered options. Forms ask one question per screen. Charts become text bars. Every screen fits 160 characters.
 
@@ -10,12 +10,12 @@ The same response renders in OpenUI's React renderer. The simulator shows both a
 
 ## Why
 
-About three billion people use phones that cannot run a chat app. USSD works on all of them, costs the caller nothing in most markets and needs no data connection. A chat window does not fit on that screen. A UI language does: structure survives the trip to 160 characters much better than paragraphs do.
+A keypad phone cannot run a chat app. USSD works on any GSM handset and needs no data connection. A UI language fits that screen: structure survives 160 characters, paragraphs do not.
 
 ## Try it
 
 ```bash
-git clone <this repo> && cd openui-dumbphone
+git clone https://github.com/tman6290/openui-dumbphone.git && cd openui-dumbphone
 npm install
 cp .env.example .env        # add a key, or skip this for the offline demo
 npm start                   # http://localhost:3000
@@ -81,7 +81,7 @@ Text is folded into the GSM 7-bit alphabet first (`src/gsm.ts`). One emoji would
 
 USSD is request and response, and a carrier gateway drops a call that waits more than a few seconds. On `POST /ussd` the server holds each reply until a full screen has streamed in or `USSD_DEADLINE_MS` (9 seconds) passes. Most answers land inside that window and appear with no extra key press. A slow one, such as an answer that needs a live lookup, gets a holding screen and `9` fetches the answer.
 
-SMS has no such limit, so a real handset on the SMS route gets its answer as one text with nothing to press. The built-in simulator sends `waitMs=40000` for the same reason: no carrier sits between it and the server.
+SMS has no such limit, so a real handset on the SMS route gets its answer as one text with nothing to press. The built-in simulator marks its calls with `simulator=1` and asks for a 40 second wait for the same reason: no carrier sits between it and the server.
 
 ## Live data with Monid
 
@@ -114,7 +114,7 @@ A live short code on a carrier needs carrier approval. The code path is identica
 No short code is needed to try it on a real keypad phone. One screen is 160 characters, which is one SMS.
 
 1. Install [SMS Gateway for Android](https://sms-gate.app) on an Android phone that holds a SIM, and turn on Cloud mode.
-2. Put the login from the app's Home tab in `.env` as `SMS_GATE_USER` and `SMS_GATE_PASS`.
+2. Put the login from the app's Home tab in `.env` as `SMS_GATE_USER` and `SMS_GATE_PASS`. Add `SMS_GATE_SIGNING_KEY` (in the app: Settings, Webhooks, Signing Key) and `SMS_ALLOW` with the numbers that may text in.
 3. Make the server reachable (deploy it, or open a tunnel to `localhost:3000`), then register the webhook once:
 
 ```bash
@@ -125,7 +125,20 @@ curl -u "$SMS_GATE_USER:$SMS_GATE_PASS" -H "Content-Type: application/json" \
 
 4. Text `hi` from any phone to the Android's number. The menu comes back as a text. Reply with a digit, or type a question.
 
-`SMS_ALLOW` limits answers to listed numbers. `SMS_GATE_SIGNING_KEY` makes the server refuse webhooks the app did not sign. Code: `src/sms.ts`.
+The server keeps SMS off until both `SMS_GATE_SIGNING_KEY` and `SMS_ALLOW` are set. Without the key, anyone who finds the URL could make the Android text any number. `SMS_OPEN=1` answers any sender, for a public demo. Set `PUBLIC_PATHS=/sms` so the tunnel reaches the webhook and nothing else. Code: `src/sms.ts`.
+
+## Limits
+
+The server holds paid keys, so it rations them (`src/limits.ts`):
+
+| Setting | Default | Does |
+| --- | --- | --- |
+| `RATE_QUESTIONS` per `RATE_WINDOW_MS` | 10 per 10 minutes | Questions one IP address or phone number may ask |
+| `DAILY_QUESTIONS` | 300 | Model answers per day, all callers |
+| `DAILY_LOOKUPS` | 100 | Paid Monid lookups per day |
+| `PUBLIC_PATHS` | all | Paths a request through a proxy or tunnel may reach |
+
+One answer may use 4 lookups at most, 2 per round. The server holds 500 calls at once, cuts typed input at 160 characters and sends the model the last 6 turns. A model stream that stalls for 60 seconds is retried once, then the caller gets a screen with `Try again`. Requests from the machine the server runs on skip the per-caller limit.
 
 ## Keys
 
@@ -136,7 +149,7 @@ curl -u "$SMS_GATE_USER:$SMS_GATE_PASS" -H "Content-Type: application/json" \
 | `0` | Back |
 | `00` | Home |
 | `#` | Skip an optional field |
-| any text | Ask the model a new question |
+| any other text | Ask the model a new question |
 
 ## Tests
 
