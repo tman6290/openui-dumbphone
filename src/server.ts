@@ -163,6 +163,8 @@ export function createApp(cfg: AppConfig = {}) {
     let call = calls.get(id);
     let input: string | null;
     if (!call) {
+      // Calls that never asked anything give up their place first, so idle dials cannot fill the server.
+      if (calls.size >= MAX_SESSIONS) for (const [key, c] of calls) if (c.session.atHome) { calls.delete(key); if (calls.size < MAX_SESSIONS) break; }
       if (calls.size >= MAX_SESSIONS) return `END ${BUSY}`;
       call = { session: newSession(caller, DEADLINE), seen: "", simulator: params.get("simulator") === "1" };
       calls.set(id, call);
@@ -189,9 +191,12 @@ export function createApp(cfg: AppConfig = {}) {
   }
 
   async function handler(req: IncomingMessage, res: ServerResponse) {
-    const url = new URL(req.url ?? "/", "http://x");
-    const path = url.pathname;
+    let path = "";
     try {
+      // "//" and other malformed targets fail to parse. They get a 400, not a hung connection.
+      let url: URL;
+      try { url = new URL(req.url ?? "/", "http://x"); } catch { throw new HttpError(400, "Bad request"); }
+      path = url.pathname;
       if (publicPaths.length && forwarded(req) && !publicPaths.includes(path)) { res.writeHead(404, HEADERS).end("Not found"); return; }
       if (req.method === "POST" && path === "/ussd") {
         const raw = await readBody(req);

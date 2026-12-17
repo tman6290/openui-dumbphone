@@ -40,6 +40,23 @@ describe("static files", () => {
   });
 });
 
+describe("odd requests", () => {
+  it("answers 400 to a target that does not parse", async () => {
+    const { app } = await start({});
+    let status = 0, ended = false;
+    const res: any = { headersSent: false, writeHead(code: number) { status = code; this.headersSent = true; return this; }, end() { ended = true; } };
+    await app.handler({ url: "//", method: "GET", headers: {}, socket: {} } as any, res);
+    expect(status).toBe(400);
+    expect(ended).toBe(true);
+  });
+
+  it("lets a new caller in when idle dials hold every place", async () => {
+    const { ussd } = await start({});
+    for (let i = 0; i < 500; i++) await ussd({ sessionId: "idle" + i, text: "" });
+    expect(await ussd({ sessionId: "real", text: "" })).toContain("CON AI on any phone");
+  });
+});
+
 describe("SMS webhook", () => {
   it("stays off without a signing key and an allow list", async () => {
     const sent: string[] = [];
