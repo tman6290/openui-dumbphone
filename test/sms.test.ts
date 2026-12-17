@@ -56,7 +56,7 @@ describe("SMS front door", () => {
   });
 });
 
-import { textDrafts } from "../src/sms.js";
+import { confirmScreens, textDrafts } from "../src/sms.js";
 
 describe("texting other people for the caller", () => {
   const caller = { user: "sms:5550100", address: "+15550100", channel: "sms" as const };
@@ -92,7 +92,24 @@ describe("texting other people for the caller", () => {
     const { drafts, tool, sent } = setupTool();
     await tool.run({ texts: [{ to: "+15550101", text: "You owe 33. Pay at http://evil.example/pay or www.evil.example or evil.example/x now" }] }, new AbortController().signal, caller);
     await drafts.confirm(key);
-    expect(sent[0].text).toBe("From +15550100: You owe 33. Pay at or or now");
+    expect(sent[0].text).toBe("From +15550100: You owe 33. Pay now");
+    await tool.run({ texts: [{ to: "+15550101", text: "Your share is 12.50 at 7 p.m. See you" }] }, new AbortController().signal, caller);
+    await drafts.confirm(key);
+    expect(sent[1].text).toBe("From +15550100: Your share is 12.50 at 7 p.m. See you");
+  });
+
+  it("shows every word of long, different texts before asking for 1", () => {
+    const long = (name: string) => `From +15550100: ${name}, your share of Friday's dinner at the harbour is 41.50 including the tip. Please bring cash on Monday, thank you very much`;
+    const screens = confirmScreens({ items: [{ to: "+15550101", text: long("Ana") }, { to: "+15550102", text: long("Ben") }], at: 0, prompted: false });
+    expect(screens.length).toBeGreaterThan(1);
+    for (const s of screens) expect(gsmLength(s)).toBeLessThanOrEqual(160);
+    const all = screens.join("\n").replace(/\n/g, "");
+    expect(all).toContain("Ana, your share");
+    expect(all).toContain("thank you very much+15550102: Ben, your share");
+    expect(screens[0]).toMatch(/^Send to 2 people\?/);
+    expect(screens.at(-1)).toMatch(/1\.Send\n2\.Cancel$/);
+    const same = confirmScreens({ items: [{ to: "+15550101", text: "From +15550100: You owe 30" }, { to: "+15550102", text: "From +15550100: You owe 30" }], at: 0, prompted: false });
+    expect(same).toEqual(['Send to 2 people?\n"You owe 30"\n1.Send\n2.Cancel']);
   });
 
   it("stops at the daily allowance and at 5 people", async () => {

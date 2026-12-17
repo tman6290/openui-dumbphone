@@ -138,7 +138,7 @@ No short code is needed to try it on a real keypad phone. One screen is 160 char
 
 1. Install [SMS Gateway for Android](https://sms-gate.app) on an Android phone that holds a SIM, and turn on Cloud mode.
 2. Put the login from the app's Home tab in `.env` as `SMS_GATE_USER` and `SMS_GATE_PASS`. Add `SMS_GATE_SIGNING_KEY` (in the app: Settings, Webhooks, Signing Key) and `SMS_ALLOW` with the numbers that may text in.
-3. Make the server reachable (deploy it, or open a tunnel to `localhost:3000`), then register the webhook once:
+3. Make the server reachable: deploy it, or open a tunnel to `localhost:3000` with `cloudflared tunnel --url http://localhost:3000` or `ngrok http 3000`. Both mark each visitor's request as forwarded, which is how `PUBLIC_PATHS` tells a visitor from this machine. A plain SSH tunnel adds no such mark, so every visitor would count as local: do not use one. Then register the webhook once:
 
 ```bash
 curl -u "$SMS_GATE_USER:$SMS_GATE_PASS" -H "Content-Type: application/json" \

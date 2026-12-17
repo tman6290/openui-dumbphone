@@ -53,13 +53,26 @@ const isPhone = (n: string) => /^\+?[\d\s().-]+$/.test(n.trim()) && digits(n).le
 const STOP = /^(stop|stop all|forget|forget me|unsubscribe)[.!]?$/i;
 const STOPPED = "Stopped. Your reminders and saved details are erased. Text again to start over.";
 
-function confirmScreen(d: Draft): string {
+/**
+ * The texts a caller is about to send, in full, then the two keys. One SMS when it fits,
+ * else as many as it takes: the caller must see every word before pressing 1.
+ */
+export function confirmScreens(d: Draft): string[] {
   const n = d.items.length, head = `Send to ${n} ${n === 1 ? "person" : "people"}?`, keys = "1.Send\n2.Cancel";
-  const full = `${head}\n${d.items.map((i) => `${i.to}: ${i.text.replace(/^From [^:]*: /, "")}`).join("\n")}\n${keys}`;
-  if (gsmLength(toGsm7(full)) <= 160) return toGsm7(full);
-  const first = toGsm7(d.items[0].text.replace(/^From [^:]*: /, ""));
-  return `${head}\n"${first.slice(0, 160 - gsmLength(head) - gsmLength(keys) - 8)}"\n${keys}`;
+  const body = (i: Draft["items"][number]) => toGsm7(i.text.replace(/^From [^:]*: /, ""));
+  const same = d.items.every((i) => body(i) === body(d.items[0]));
+  // The same words to everyone are shown once.
+  const lines = same && n > 1 ? [`"${body(d.items[0])}"`] : d.items.map((i) => `${i.to}: ${body(i)}`);
+  const pieces = [head, ...lines.flatMap((l) => { const out: string[] = []; for (let rest = l; rest; rest = rest.slice(150)) out.push(rest.slice(0, 150)); return out; }), keys];
+  const screens: string[] = [];
+  for (const piece of pieces) {
+    const joined = screens.length ? `${screens[screens.length - 1]}\n${piece}` : piece;
+    if (screens.length && gsmLength(joined) <= 160) screens[screens.length - 1] = joined;
+    else screens.push(piece);
+  }
+  return screens;
 }
+
 /** "+234 803 ..." and "0803 ..." are the same caller. */
 export const sameNumber = (a: string, b: string) => {
   const x = digits(a), y = digits(b);
@@ -132,7 +145,11 @@ export function smsGateway(cfg: SmsConfig) {
           screen = fit(`${menu}\n${HINT}`, menu);
         } else screen = await c.session.handle(input);
         const draft = cfg.drafts?.pending(key);
-        if (draft && !draft.prompted) { draft.prompted = true; screen = confirmScreen(draft); }
+        if (draft && !draft.prompted) {
+          draft.prompted = true;
+          for (const part of confirmScreens(draft)) await cfg.send(from, part);
+          return;
+        }
         await cfg.send(from, screen);
       })
       .catch((err) => console.error("sms", String(err?.message ?? err)));
@@ -199,6 +216,20 @@ You can draft texts to other people for the caller with send_texts, for example 
 
 const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?/gi;
 const DRAFT_TTL = 10 * 60_000;
+/** Words that pointed at a link ("pay at", "or", "visit") and mean nothing once it is gone. */
+const POINTER = /^(at|on|via|to|or|and|here|visit|see|from|link|using|through)[:,]?$/i;
+
+/** Removes links, and the words left dangling around them, so the text still reads as a sentence. */
+export function withoutLinks(text: string): string {
+  const words = text.split(/\s+/).filter(Boolean);
+  const gone = words.map((w) => { LINK.lastIndex = 0; return LINK.test(w); });
+  if (!gone.includes(true)) return words.join(" ");
+  for (let i = 0; i < words.length; i++) {
+    if (!gone[i] || !(LINK.lastIndex = 0, LINK.test(words[i]))) continue;
+    for (let j = i - 1; j >= 0 && (gone[j] || POINTER.test(words[j])); j--) gone[j] = true;
+  }
+  return words.filter((_w, i) => !gone[i]).join(" ");
+}
 
 /**
  * Lets the model prepare texts to people other than the caller. Nothing leaves until the
@@ -235,7 +266,7 @@ export function textDrafts(cfg: { send: (to: string, text: string) => Promise<vo
       for (const item of (Array.isArray(a.texts) ? a.texts : []).slice(0, 5)) {
         const to = String(item?.to ?? "").trim();
         // A link in a text from a friend's number is how a scam travels, so none go out.
-        const text = String(item?.text ?? "").replace(LINK, "").replace(/\s+/g, " ").trim();
+        const text = withoutLinks(String(item?.text ?? ""));
         if (!to || !text) { out.push(`${to || "?"}: skipped, number or message missing`); continue; }
         if (sameNumber(to, who.address)) { out.push(`${to}: skipped, that is the caller's own number`); continue; }
         const approved = cfg.allow.find((n) => sameNumber(n, to));
