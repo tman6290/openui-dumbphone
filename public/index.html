@@ -90,6 +90,9 @@ body.tx .bars i { animation: bar .8s steps(2) infinite; } .bars i:nth-child(2) {
 .entry { flex: none; border-top: 1.5px solid var(--pixel); min-height: 1.1em; display: flex; align-items: center; gap: .25em; overflow: hidden; white-space: pre; }
 .entry .mode { font-size: .72em; border: 1.5px solid var(--pixel); padding: 0 .2em; line-height: 1; flex: none; }
 .entry .typed { flex: 1; overflow: hidden; }
+.entry .count { display: none; font-size: .78em; flex: none; }
+.entry.writing .typed .cursor { display: none; } .entry.writing .count { display: block; }
+.view .compose { display: block; }
 .cursor { display: inline-block; width: .5em; height: .82em; background: var(--pixel); vertical-align: -.08em; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 .soft { flex: none; display: flex; justify-content: space-between; font-size: .86em; height: 1em; }
@@ -200,7 +203,7 @@ body.rec #cap { display: flex; position: fixed; left: 0; right: 0; bottom: 0; he
           <div class="lcd">
             <div class="status"><span class="bars"><i style="height:25%"></i><i style="height:50%"></i><i style="height:75%"></i><i style="height:100%"></i></span><span>2G</span><span class="batt"></span></div>
             <div class="view center" id="view" aria-live="polite"></div>
-            <div class="entry" id="entry" hidden><span class="mode" id="mode">123</span><span class="typed"><span id="typed"></span><span class="cursor"></span></span></div>
+            <div class="entry" id="entry" hidden><span class="mode" id="mode">123</span><span class="typed"><span id="typed"></span><span class="cursor"></span></span><span class="count" id="count"></span></div>
             <div class="soft"><span id="softL"></span><span id="softR"></span></div>
           </div>
         </div>
@@ -253,6 +256,7 @@ const KEYS = [["1", ".,?!"], ["2", "abc"], ["3", "def"], ["4", "ghi"], ["5", "jk
 const TAPS = { 1: ".,?!1", 2: "abc2", 3: "def3", 4: "ghi4", 5: "jkl5", 6: "mno6", 7: "pqrs7", 8: "tuv8", 9: "wxyz9", 0: " 0" };
 $("keys").innerHTML = KEYS.map(([k, sub]) => `<button class="key" data-k="${k}" aria-label="${k}"><b>${k}</b><small>${sub}</small></button>`).join("");
 
+const MAX_TYPED = 160; // one screen, and the most the server reads
 const S = { mode: "idle", dial: "", sessionId: "", replies: [], body: "", input: "", abc: false, trips: 0, tap: null, painted: "" };
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const pulse = (cls, ms) => { document.body.classList.add(cls); setTimeout(() => document.body.classList.remove(cls), ms); };
@@ -272,8 +276,13 @@ function draw() {
     $("softL").textContent = ""; $("softR").textContent = "Cancel"; S.painted = "";
   } else {
     // Repaint row by row only when the screen text is new, so typing does not replay it.
-    if (S.painted !== S.body) { view.innerHTML = S.body.split("\n").map((l, i) => `<span class="ln" style="--i:${i}">${esc(l)}</span>`).join(""); S.painted = S.body; }
-    $("typed").textContent = S.input; $("mode").textContent = S.abc ? "abc" : "123";
+    // A menu pick stays on the entry line under the menu. Anything longer opens a writing
+    // screen, as on a real handset: the text wraps over lines and a counter shows what is left.
+    const writing = S.mode === "ussd" && S.input.length > 0 && !/^\d{1,2}$/.test(S.input);
+    $("entry").classList.toggle("writing", writing);
+    if (writing) { view.innerHTML = `<span class="compose">${esc(S.input)}<span class="cursor"></span></span>`; S.painted = ""; }
+    else if (S.painted !== S.body) { view.innerHTML = S.body.split("\n").map((l, i) => `<span class="ln" style="--i:${i}">${esc(l)}</span>`).join(""); S.painted = S.body; }
+    $("typed").textContent = writing ? "" : S.input; $("count").textContent = `${S.input.length}/${MAX_TYPED}`; $("mode").textContent = S.abc ? "abc" : "123";
     $("softL").textContent = S.mode === "ussd" ? "Send" : ""; $("softR").textContent = S.mode === "ussd" ? "Cancel" : "OK";
   }
   $("mTrips").textContent = S.trips;
@@ -281,10 +290,17 @@ function draw() {
 
 async function request() {
   S.mode = "wait"; S.waitNote = ""; draw();
-  const body = new URLSearchParams({ sessionId: S.sessionId, serviceCode: S.dial || "*384#", phoneNumber: "+15550100", networkCode: "99999", text: S.replies.join("*"), simulator: "1", waitMs: "40000" });
   try {
-    const text = await (await fetch("/ussd", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body })).text();
-    if (S.mode !== "wait") return; // hung up meanwhile
+    let text = "";
+    // A carrier would hand the caller a holding screen after a few seconds. Nothing forces
+    // that here, so the simulator keeps asking until the answer is ready.
+    for (let tries = 0; tries < 6; tries++) {
+      const body = new URLSearchParams({ sessionId: S.sessionId, serviceCode: S.dial || "*384#", phoneNumber: "+15550100", networkCode: "99999", text: S.replies.join("*"), simulator: "1", waitMs: "40000" });
+      text = await (await fetch("/ussd", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body })).text();
+      if (S.mode !== "wait") return; // hung up meanwhile
+      if (!/^CON Still (writing|looking it up)\./.test(text)) break;
+      S.replies.push("9");
+    }
     S.trips++;
     S.body = text.replace(/^(CON|END) ?/, "");
     S.mode = text.startsWith("END") ? "ended" : "ussd";
@@ -315,7 +331,7 @@ function press(k) {
   if (k === "call") { commitTap(); if (S.input) { S.replies.push(S.input); request(); } return; }
   if (k === "clear") { commitTap(); S.input = S.input.slice(0, -1); draw(); return; }
   if (k === "*") { commitTap(); S.abc = !S.abc; draw(); return; }
-  if (S.input.length >= 80) return;
+  if (S.input.length >= MAX_TYPED) return;
   if (!S.abc || k === "#") { commitTap(); S.input += k; draw(); return; }
   const letters = TAPS[k]; // multi-tap text entry
   if (S.tap && S.tap.key === k) { clearTimeout(S.tap.timer); S.tap.i = (S.tap.i + 1) % letters.length; S.input = S.input.slice(0, -1) + letters[S.tap.i]; }
@@ -342,7 +358,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.preventDefault(); flash("end"); press("end"); return; }
   if (e.key.length !== 1) return;
   if (typing) { // a real keyboard types characters directly, whatever the keypad mode
-    e.preventDefault(); commitTap(); if (S.input.length < 80) S.input += e.key; draw();
+    e.preventDefault(); commitTap(); if (S.input.length < MAX_TYPED) S.input += e.key; draw();
     const d = /^[0-9*#]$/.test(e.key) ? e.key : Object.keys(TAPS).find((n) => TAPS[n].includes(e.key.toLowerCase())); if (d) flash(d);
   } else if (/^[0-9*#]$/.test(e.key)) { e.preventDefault(); flash(e.key); press(e.key); }
 });

@@ -64,7 +64,7 @@ function serveStatic(path: string, res: ServerResponse, head: boolean) {
     res.writeHead(404, HEADERS).end("Not found");
     return;
   }
-  res.writeHead(200, { ...HEADERS, "content-type": TYPES[extname(file)] ?? "application/octet-stream", "content-length": content.length }).end(head ? undefined : content);
+  res.writeHead(200, { ...HEADERS, "content-type": TYPES[extname(file)] ?? "application/octet-stream", "content-length": content.length, "cache-control": "no-cache" }).end(head ? undefined : content);
 }
 
 export interface AppConfig {
