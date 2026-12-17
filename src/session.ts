@@ -177,11 +177,14 @@ export class Session {
       })
       .catch((err) => {
         if (abort.signal.aborted) return;
-        console.error("model:", String(err?.message ?? err).slice(0, 300));
+        console.error(new Date().toISOString(), "model:", String(err?.message ?? err).slice(0, 300));
         // Leave something to press: the same question again, or back.
         this.streaming = false;
         this.failed = "no answer";
-        const why = /quota|free-model|credit|429/i.test(String(err?.message)) ? "The AI has used up its allowance for today." : "The AI service may be busy.";
+        const text = String(err?.message);
+        const why = /quota|free-model|credit|429/i.test(text) ? "The AI has used up its allowance for today."
+          : /fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|UND_ERR/i.test(text) ? "The server could not reach the AI. Check its internet."
+          : "The AI service may be busy.";
         this.src = `root = Stack([msg, again])\nmsg = TextContent("No answer came back. ${why}")\nagain = Buttons([Button("Try again", @ToAssistant(${JSON.stringify(message)}))])\n`;
       });
   }

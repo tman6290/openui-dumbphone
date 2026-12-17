@@ -57,6 +57,25 @@ describe("odd requests", () => {
   });
 });
 
+describe("a provider that cannot be reached", () => {
+  it("hands over to the next one when the connection fails or stalls", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: any) => {
+      asked.push(String(url));
+      if (String(url).includes("down.test")) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+      if (String(url).includes("stuck.test")) return new Promise((_r, reject) => init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+      return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: ANSWER } }] })}\n\ndata: [DONE]\n\n`, { status: 200 });
+    });
+    const model = openAiCompatible({ baseUrl: "http://down.test", apiKey: "k", model: "a", system: "", fallbacks: [{ model: "b", baseUrl: "http://stuck.test", firstByteMs: 50 }, { model: "c", baseUrl: "http://up.test" }] });
+    let out = "";
+    const started = Date.now();
+    await model([{ role: "user", content: "q" }], (d) => { out += d; }, new AbortController().signal);
+    expect(out).toBe(ANSWER);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(asked.map((u) => new URL(u).host)).toEqual(["down.test", "stuck.test", "up.test"]);
+  });
+});
+
 describe("SMS webhook", () => {
   it("stays off without a signing key and an allow list", async () => {
     const sent: string[] = [];
