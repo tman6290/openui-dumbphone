@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenUI on a dumb phone</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect x=%274%27 y=%271%27 width=%278%27 height=%2714%27 rx=%272%27 fill=%27%2327303b%27/%3E%3Crect x=%275%27 y=%273%27 width=%276%27 height=%275%27 fill=%27%23b9c9a3%27/%3E%3C/svg%3E">
+<style>
+@font-face { font-family: "LCD"; src: url("/vendor/vt323.woff2") format("woff2"); font-display: block; }
+:root {
+  --bg: #12100e; --panel: #1b1815; --line: #2e2924; --ink: #ece5d8; --dim: #8f877a;
+  --amber: #f2a93b; --lcd: #b9c9a3; --lcd-dark: #a6b890; --pixel: #1c2616; --body: #27303b;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: radial-gradient(1200px 700px at 22% 40%, #1f1a15 0%, var(--bg) 60%);
+  color: var(--ink); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  display: grid; grid-template-columns: minmax(380px, 30vw) 1fr; gap: 28px; padding: 28px 32px; overflow: hidden;
+}
+body.solo { grid-template-columns: 1fr; }
+body.solo .side { display: none; }
+
+/* ---------- handset ---------- */
+.stage { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; }
+.phone {
+  --u: min(1px, calc((100vh - 110px) / 780));
+  width: calc(340 * var(--u)); height: calc(760 * var(--u)); flex: none; position: relative;
+  border-radius: calc(54 * var(--u)) calc(54 * var(--u)) calc(74 * var(--u)) calc(74 * var(--u));
+  background: linear-gradient(160deg, #3a4654 0%, var(--body) 38%, #1a2028 100%);
+  box-shadow: inset 0 2px 1px rgba(255,255,255,.22), inset 0 -10px 24px rgba(0,0,0,.55), 0 40px 70px -20px rgba(0,0,0,.8), 0 0 0 1px #0b0d10;
+  padding: calc(26 * var(--u)) calc(24 * var(--u));
+  display: flex; flex-direction: column; align-items: center;
+  font-size: calc(16 * var(--u));
+}
+.ear { width: 4.4em; height: .5em; border-radius: 1em; background: #0d1014; box-shadow: inset 0 1px 2px #000, 0 1px 0 rgba(255,255,255,.12); margin: .4em 0 .9em; }
+.brand { font-size: .62em; letter-spacing: .32em; color: #9fb0c2; margin-bottom: .9em; font-weight: 600; }
+.bezel { width: 100%; border-radius: 1.1em 1.1em 2.2em 2.2em; background: #0c0f12; padding: .8em .8em 1em; box-shadow: inset 0 2px 6px #000, 0 1px 0 rgba(255,255,255,.14); }
+.lcd {
+  height: 11.6em; background: linear-gradient(180deg, var(--lcd) 0%, var(--lcd-dark) 100%); border-radius: .35em; color: var(--pixel);
+  font-family: "LCD", ui-monospace, monospace; font-size: 1.5em; line-height: .96; padding: .28em .42em .2em;
+  display: flex; flex-direction: column; position: relative; overflow: hidden;
+  box-shadow: inset 0 0 18px rgba(28,38,22,.35);
+}
+.lcd::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(28,38,22,.07) 0 1px, transparent 1px 3px); }
+.status { display: flex; justify-content: space-between; align-items: flex-end; font-size: .78em; height: 1em; flex: none; }
+.bars { display: inline-flex; gap: 1px; align-items: flex-end; height: .8em; }
+.bars i { width: 3px; background: var(--pixel); display: block; }
+.batt { display: inline-block; width: 1.3em; height: .6em; border: 1.5px solid var(--pixel); position: relative; padding: 1px; }
+.batt::before { content: ""; display: block; height: 100%; width: 75%; background: var(--pixel); }
+.batt::after { content: ""; position: absolute; right: -4px; top: 25%; width: 2px; height: 50%; background: var(--pixel); }
+.view { flex: 1; min-height: 0; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: .12em; }
+.view.center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.clock { font-size: 2.3em; line-height: 1; }
+.entry { flex: none; border-top: 1.5px solid var(--pixel); min-height: 1.1em; display: flex; align-items: center; gap: .25em; overflow: hidden; white-space: pre; }
+.entry .mode { font-size: .72em; border: 1.5px solid var(--pixel); padding: 0 .2em; line-height: 1; flex: none; }
+.entry .typed { flex: 1; overflow: hidden; text-align: left; direction: ltr; }
+.cursor { display: inline-block; width: .5em; height: .82em; background: var(--pixel); vertical-align: -.08em; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.soft { flex: none; display: flex; justify-content: space-between; font-size: .86em; height: 1em; }
+.dots::after { content: ""; animation: dots 1.2s steps(4) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+
+.nav { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: .6em; width: 100%; margin: 1.05em 0 .75em; align-items: center; }
+.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5em .6em; width: 100%; }
+button.key {
+  all: unset; cursor: pointer; text-align: center; user-select: none; -webkit-tap-highlight-color: transparent;
+  height: 2.55em; border-radius: 1.3em / 1.1em; color: #171b20;
+  background: linear-gradient(180deg, #e9edf1 0%, #c3cad2 55%, #9aa3ad 100%);
+  box-shadow: inset 0 1px 0 #fff, 0 3px 0 #0a0c0f, 0 5px 8px rgba(0,0,0,.5);
+  display: flex; align-items: baseline; justify-content: center; gap: .32em; transition: transform .05s, box-shadow .05s;
+}
+button.key b { font-size: 1.28em; font-weight: 700; }
+button.key small { font-size: .58em; letter-spacing: .1em; color: #3c4650; font-weight: 600; text-transform: lowercase; }
+button.key.down, button.key:active { transform: translateY(2px); box-shadow: inset 0 1px 0 #fff, 0 1px 0 #0a0c0f, 0 2px 4px rgba(0,0,0,.5); }
+button.key:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.nav button.key { height: 2.2em; align-items: center; font-size: .8em; font-weight: 700; letter-spacing: .06em; }
+.key.call { background: linear-gradient(180deg, #7ed58c, #2f9a48); color: #06260e; }
+.key.end { background: linear-gradient(180deg, #f08a7c, #c23a2c); color: #2c0703; }
+.key.clear { height: 1.9em !important; border-radius: .9em; }
+.hint { margin-top: 16px; font-size: 13px; color: var(--dim); text-align: center; line-height: 1.5; }
+.hint kbd { font: 600 12px ui-monospace, monospace; color: var(--ink); background: #2a2520; border: 1px solid #3b342d; border-radius: 4px; padding: 1px 5px; }
+
+/* ---------- side ---------- */
+.side { display: grid; grid-template-rows: auto minmax(0, .8fr) minmax(0, 1.2fr); gap: 16px; min-width: 0; min-height: 0; }
+header h1 { font-size: 26px; line-height: 1.1; margin: 0 0 6px; letter-spacing: -.02em; font-weight: 650; }
+header p { margin: 0; color: var(--dim); font-size: 14.5px; max-width: 70ch; }
+.meters { display: flex; gap: 22px; margin-top: 12px; font: 500 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dim); flex-wrap: wrap; }
+.meters b { color: var(--ink); font-weight: 600; }
+.meters .live b { color: var(--amber); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.panel h2 { margin: 0; padding: 11px 16px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); font-weight: 600; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 12px; }
+.panel h2 span { letter-spacing: 0; text-transform: none; font-weight: 500; }
+pre#source { margin: 0; padding: 14px 16px; overflow: auto; flex: 1; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #cfc7ba; white-space: pre-wrap; overflow-wrap: anywhere; }
+#source .id { color: var(--amber); } #source .cmp { color: #8ecae6; } #source .str { color: #a7c98b; } #source .act { color: #e59ac4; }
+iframe { border: 0; flex: 1; width: 100%; background: #fbfaf8; }
+@media (max-width: 900px) { body { grid-template-columns: 1fr; overflow: auto; } .side { display: none; } }
+@media (prefers-reduced-motion: reduce) { .cursor, .dots::after { animation: none; } }
+</style>
+</head>
+<body>
+<main class="stage">
+  <div class="phone" aria-label="Keypad phone simulator">
+    <div class="ear"></div>
+    <div class="brand">OPENUI 3310</div>
+    <div class="bezel">
+      <div class="lcd">
+        <div class="status"><span class="bars"><i style="height:25%"></i><i style="height:50%"></i><i style="height:75%"></i><i style="height:100%"></i></span><span id="net">2G</span><span class="batt"></span></div>
+        <div class="view center" id="view" aria-live="polite"></div>
+        <div class="entry" id="entry" hidden><span class="mode" id="mode">123</span><span class="typed"><span id="typed"></span><span class="cursor"></span></span></div>
+        <div class="soft"><span id="softL"></span><span id="softR"></span></div>
+      </div>
+    </div>
+    <div class="nav">
+      <button class="key call" data-k="call" aria-label="Call or send">SEND</button>
+      <button class="key clear" data-k="clear" aria-label="Delete">C</button>
+      <button class="key end" data-k="end" aria-label="End call">END</button>
+    </div>
+    <div class="keys" id="keys"></div>
+  </div>
+  <p class="hint">Dial <kbd>*384#</kbd> and press <kbd>SEND</kbd>. Your keyboard works too: digits, letters, <kbd>Enter</kbd>, <kbd>Backspace</kbd>, <kbd>Esc</kbd>.<br>On the keypad, <kbd>*</kbd> switches between 123 and abc.</p>
+</main>
+
+<section class="side">
+  <header>
+    <h1>One response. Two screens.</h1>
+    <p>The model answers in OpenUI Lang, using OpenUI's standard component library. The phone on the left draws that answer as USSD menus over the same protocol a real mobile network uses. The browser on the right draws the same answer with OpenUI's React renderer.</p>
+    <div class="meters">
+      <span>screen <b id="mChars">0</b>/160 chars</span>
+      <span>round trips <b id="mTrips">0</b></span>
+      <span>data used on phone <b>0 KB</b></span>
+      <span class="live" id="mLive" hidden><b>model is writing</b></span>
+    </div>
+  </header>
+  <div class="panel">
+    <h2>What the model sent <span>OpenUI Lang</span></h2>
+    <pre id="source" aria-label="OpenUI Lang source"></pre>
+  </div>
+  <div class="panel">
+    <h2>Same response in a browser <span>OpenUI React renderer</span></h2>
+    <iframe src="/react.html" title="React rendering of the same response" id="react"></iframe>
+  </div>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+if (new URLSearchParams(location.search).has("solo")) document.body.classList.add("solo");
+
+const KEYS = [["1", ".,?!"], ["2", "abc"], ["3", "def"], ["4", "ghi"], ["5", "jkl"], ["6", "mno"], ["7", "pqrs"], ["8", "tuv"], ["9", "wxyz"], ["*", "abc"], ["0", "space"], ["#", ""]];
+const TAPS = { 1: ".,?!1", 2: "abc2", 3: "def3", 4: "ghi4", 5: "jkl5", 6: "mno6", 7: "pqrs7", 8: "tuv8", 9: "wxyz9", 0: " 0" };
+$("keys").innerHTML = KEYS.map(([k, sub]) => `<button class="key" data-k="${k}" aria-label="${k}"><b>${k}</b><small>${sub}</small></button>`).join("");
+
+const S = { mode: "idle", dial: "", sessionId: "", replies: [], body: "", input: "", abc: false, trips: 0, tap: null };
+const PHONE = "+15550100";
+
+function esc(s) { return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+
+function draw() {
+  const view = $("view"), entry = $("entry");
+  view.className = "view" + (S.mode === "ussd" || S.mode === "ended" ? "" : " center");
+  entry.hidden = S.mode !== "ussd";
+  if (S.mode === "idle") {
+    const t = new Date();
+    view.innerHTML = S.dial ? `<div class="clock">${esc(S.dial)}</div>` : `<div class="clock">${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}</div><div>No internet</div>`;
+    $("softL").textContent = S.dial ? "Call" : "Menu"; $("softR").textContent = S.dial ? "Clear" : "Names";
+  } else if (S.mode === "wait") {
+    view.innerHTML = `<div>USSD code running<span class="dots"></span></div>`;
+    $("softL").textContent = ""; $("softR").textContent = "Cancel";
+  } else if (S.mode === "ussd") {
+    view.textContent = S.body; view.scrollTop = 0;
+    $("typed").textContent = S.input; $("mode").textContent = S.abc ? "abc" : "123";
+    $("softL").textContent = "Send"; $("softR").textContent = "Cancel";
+  } else if (S.mode === "ended") {
+    view.textContent = S.body;
+    $("softL").textContent = ""; $("softR").textContent = "OK";
+  }
+  $("mTrips").textContent = S.trips;
+}
+
+async function request() {
+  S.mode = "wait"; draw();
+  const body = new URLSearchParams({ sessionId: S.sessionId, serviceCode: S.dial || "*384#", phoneNumber: PHONE, networkCode: "99999", text: S.replies.join("*") });
+  try {
+    const res = await fetch("/ussd", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
+    const text = await res.text();
+    if (S.mode !== "wait") return; // cancelled meanwhile
+    S.trips++;
+    S.body = text.replace(/^(CON|END) ?/, "");
+    S.mode = text.startsWith("END") ? "ended" : "ussd";
+    $("mChars").textContent = S.body.length;
+  } catch {
+    S.body = "Connection problem or invalid MMI code."; S.mode = "ended";
+  }
+  S.input = ""; draw(); peek();
+}
+
+function commitTap() { if (S.tap) { clearTimeout(S.tap.timer); S.tap = null; } }
+
+function press(k) {
+  if (k === "end") { commitTap(); Object.assign(S, { mode: "idle", dial: "", input: "", replies: [], sessionId: "", abc: false }); draw(); return; }
+  if (S.mode === "wait") return;
+  if (S.mode === "ended") { press("end"); return; }
+  if (S.mode === "idle") {
+    if (k === "clear") S.dial = S.dial.slice(0, -1);
+    else if (k === "call") {
+      if (/^\*\d+(\*\d+)*#$/.test(S.dial)) {
+        S.sessionId = "sim-" + Math.random().toString(36).slice(2, 12);
+        // *384*2# dials straight into option 2, as on a real network.
+        S.replies = S.dial.slice(1, -1).split("*").slice(1);
+        S.trips = 0; request(); return;
+      }
+      if (S.dial) { S.body = "Connection problem or invalid MMI code."; S.mode = "ended"; }
+    } else if (S.dial.length < 20) S.dial += k;
+    draw(); return;
+  }
+  // in a USSD dialog
+  if (k === "call") { commitTap(); if (S.input) { S.replies.push(S.input); request(); } return; }
+  if (k === "clear") { commitTap(); S.input = S.input.slice(0, -1); draw(); return; }
+  if (k === "*") { commitTap(); S.abc = !S.abc; draw(); return; }
+  if (S.input.length >= 80) return;
+  if (!S.abc || k === "#") { commitTap(); S.input += k; draw(); return; }
+  // multi-tap text entry
+  const letters = TAPS[k];
+  if (S.tap && S.tap.key === k) {
+    clearTimeout(S.tap.timer);
+    S.tap.i = (S.tap.i + 1) % letters.length;
+    S.input = S.input.slice(0, -1) + letters[S.tap.i];
+  } else { commitTap(); S.tap = { key: k, i: 0 }; S.input += letters[0]; }
+  S.tap.timer = setTimeout(() => { S.tap = null; }, 850);
+  draw();
+}
+
+function flash(k) {
+  const el = document.querySelector(`[data-k="${CSS.escape(k)}"]`);
+  if (!el) return; el.classList.add("down"); setTimeout(() => el.classList.remove("down"), 110);
+}
+document.querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => { press(b.dataset.k); b.blur(); }));
+window.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  let k = null;
+  if (/^[0-9*#]$/.test(e.key)) {
+    // A real keyboard types digits directly, whatever the keypad mode.
+    if (S.mode === "ussd" && e.key !== "*") { commitTap(); if (S.input.length < 80) S.input += e.key; flash(e.key); draw(); e.preventDefault(); return; }
+    if (S.mode === "ussd" && e.key === "*") { commitTap(); S.input += "*"; draw(); e.preventDefault(); return; }
+    k = e.key;
+  } else if (e.key === "Enter") k = "call";
+  else if (e.key === "Backspace") k = "clear";
+  else if (e.key === "Escape") k = "end";
+  else if (S.mode === "ussd" && e.key.length === 1) {
+    commitTap(); if (S.input.length < 80) S.input += e.key; draw(); e.preventDefault();
+    const d = Object.keys(TAPS).find((n) => TAPS[n].includes(e.key.toLowerCase())); if (d) flash(d);
+    return;
+  }
+  if (k) { e.preventDefault(); flash(k); press(k); }
+});
+
+// ---------- side panels ----------
+let lastSource = null, lastStreaming = null, reactReady = false;
+function highlight(src) {
+  return esc(src)
+    .replace(/("(?:[^"\\]|\\.)*")/g, '<span class="str">$1</span>')
+    .replace(/^([A-Za-z_$][\w$]*)(\s*=)/gm, '<span class="id">$1</span>$2')
+    .replace(/\b([A-Z][A-Za-z0-9]*)\(/g, '<span class="cmp">$1</span>(')
+    .replace(/(@[A-Za-z]+)/g, '<span class="act">$1</span>');
+}
+function pushReact() {
+  if (reactReady) $("react").contentWindow.postMessage({ type: "openui", source: lastSource || "", streaming: !!lastStreaming }, location.origin);
+}
+window.addEventListener("message", (e) => { if (e.origin === location.origin && e.data && e.data.type === "openui-ready") { reactReady = true; pushReact(); } });
+async function peek() {
+  if (!S.sessionId || document.body.classList.contains("solo")) return;
+  try {
+    const r = await (await fetch("/peek?sessionId=" + encodeURIComponent(S.sessionId))).json();
+    $("mLive").hidden = !r.streaming;
+    if (r.source === lastSource && r.streaming === lastStreaming) return;
+    lastSource = r.source; lastStreaming = r.streaming;
+    const pre = $("source"); pre.innerHTML = highlight(r.source); pre.scrollTop = pre.scrollHeight;
+    pushReact();
+  } catch {}
+}
+setInterval(peek, 200);
+setInterval(() => { if (S.mode === "idle" && !S.dial) draw(); }, 20000);
+draw();
+</script>
+</body>
+</html>

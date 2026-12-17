@@ -426,7 +426,8 @@ export function compileNode(v: unknown, ctx: Ctx): Block[] {
           if (!sub) return [{ k: "action", label: title, action: ip.action } as Block];
           return section(title, [text(sub), { k: "action", label: str(ip.actionLabel) || "Choose", action: ip.action }]);
         }
-        return section(p.variant === "image" ? title : `${i + 1}) ${title}`, texts(markdownToLines(sub)));
+        const mark = "-";
+        return [text(sub ? `${mark} ${title}: ${plain(sub)}` : `${mark} ${title}`)];
       });
 
     case "SnippetCardBlock":
@@ -472,8 +473,11 @@ const textLen = (blocks: Block[]) => blocks.reduce((n, b) => n + (b.k === "text"
  * Decide what deserves its own screen. Sections that fit on the current screen are
  * opened in place; a screen holding a single section becomes that section.
  */
-export function shape(screen: Screen, budget: number): Screen {
-  let blocks = screen.blocks.map((b) => (b.k === "link" ? { ...b, screen: shape(b.screen, budget) } : b));
+export function shape(screen: Screen, budget: number, settle = true): Screen {
+  let blocks = screen.blocks.map((b) => (b.k === "link" ? { ...b, screen: shape(b.screen, budget, settle) } : b));
+  // While the response is still arriving, sections keep their own screens so the
+  // menu does not rearrange itself between two keypresses.
+  if (!settle) return { ...screen, blocks };
 
   const links = blocks.filter((b): b is Extract<Block, { k: "link" }> => b.k === "link");
   if (links.length === 1 && blocks.filter((b) => b.k !== "text").length === 1) {
@@ -491,6 +495,6 @@ export function shape(screen: Screen, budget: number): Screen {
   return { ...screen, blocks };
 }
 
-export function compile(root: unknown, budget: number): Screen {
-  return shape({ blocks: compileNode(root, {}) }, budget);
+export function compile(root: unknown, budget: number, settle = true): Screen {
+  return shape({ blocks: compileNode(root, {}) }, budget, settle);
 }

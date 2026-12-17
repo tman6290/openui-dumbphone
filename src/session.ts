@@ -140,7 +140,7 @@ export class Session {
   private rootScreen(): Screen {
     const { root } = this.render();
     const budget = this.limit - FOOTER_RESERVE;
-    if (root) return compile(root, budget);
+    if (root) return compile(root, budget, !this.streaming);
     // The model answered in prose. Show it anyway.
     if (!this.streaming && this.src.trim()) return { blocks: markdownToLines(this.src).map((text) => ({ k: "text", text })) };
     return { blocks: [] };

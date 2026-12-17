@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenUI React renderer</title>
+<link rel="stylesheet" href="/vendor/openui-react.css">
+<style>
+  html, body { margin: 0; background: #fbfaf8; }
+  body { padding: 20px 22px 40px; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #root { max-width: 720px; margin: 0 auto; pointer-events: none; }
+  #empty { color: #9a948a; font-size: 14px; text-align: center; margin-top: 30vh; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="empty">Waiting for a response</div>
+<script src="/vendor/openui-react.js"></script>
+<script>
+  const render = window.mountOpenUI(document.getElementById("root"));
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin || !e.data || e.data.type !== "openui") return;
+    document.getElementById("empty").style.display = e.data.source ? "none" : "block";
+    render(e.data.source, e.data.streaming);
+  });
+  parent.postMessage({ type: "openui-ready" }, location.origin);
+</script>
+</body>
+</html>

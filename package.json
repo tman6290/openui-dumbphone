@@ -17,11 +17,14 @@
     "@openuidev/react-ui": "^0.20.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "zod": "^4.6.7",
-    "tsx": "^4.23.16"
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@fontsource/vt323": "^5.3.1",
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^26.2.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
