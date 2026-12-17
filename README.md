@@ -105,6 +105,24 @@ The server knows no weather or currency API. Ask for the weather in Lisbon and t
 
 A live short code on a carrier needs carrier approval. The code path is identical.
 
+### A real handset today, over SMS
+
+No short code is needed to try it on a real keypad phone. One screen is 160 characters, which is one SMS.
+
+1. Install [SMS Gateway for Android](https://sms-gate.app) on an Android phone that holds a SIM, and turn on Cloud mode.
+2. Put the login from the app's Home tab in `.env` as `SMS_GATE_USER` and `SMS_GATE_PASS`.
+3. Make the server reachable (deploy it, or open a tunnel to `localhost:3000`), then register the webhook once:
+
+```bash
+curl -u "$SMS_GATE_USER:$SMS_GATE_PASS" -H "Content-Type: application/json" \
+  -d '{"url":"https://your-host/sms","event":"sms:received"}' \
+  https://api.sms-gate.app/3rdparty/v1/webhooks
+```
+
+4. Text `hi` from any phone to the Android's number. The menu comes back as a text. Reply with a digit, or type a question.
+
+`SMS_ALLOW` limits answers to listed numbers. `SMS_GATE_SIGNING_KEY` makes the server refuse webhooks the app did not sign. Code: `src/sms.ts`.
+
 ## Keys
 
 | Key | Does |

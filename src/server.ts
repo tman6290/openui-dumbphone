@@ -9,6 +9,7 @@ import { openAiCompatible, recorded } from "./llm.js";
 import { LIVE_DATA_NOTE, monidTools } from "./monid.js";
 import { HOME, HOME_LIVE, library, systemPrompt } from "./prompt.js";
 import { Session } from "./session.js";
+import { smsGateSender, smsGateway } from "./sms.js";
 
 try { process.loadEnvFile(); } catch { /* no .env file */ }
 
@@ -34,6 +35,18 @@ const home = live ? HOME_LIVE : HOME;
 const model = apiKey
   ? openAiCompatible({ baseUrl, apiKey, model: modelName, system: live ? systemPrompt + "\n" + LIVE_DATA_NOTE : systemPrompt, extra, tools })
   : recorded();
+
+// Optional: the same menus over SMS, through an Android phone running SMS Gateway for Android.
+const smsUser = process.env.SMS_GATE_USER || "", smsPass = process.env.SMS_GATE_PASS || "";
+const sms = smsUser && smsPass
+  ? smsGateway({
+      // Nothing times out on SMS, so each text waits for a full first screen.
+      newSession: () => new Session({ library, model, home, limit: LIMIT, deadlineMs: Number(process.env.SMS_DEADLINE_MS ?? 45000) }),
+      send: smsGateSender(smsUser, smsPass, process.env.SMS_GATE_URL || undefined),
+      allow: (process.env.SMS_ALLOW ?? "").split(",").map((n) => n.trim()).filter(Boolean),
+      signingKey: process.env.SMS_GATE_SIGNING_KEY || undefined,
+    })
+  : null;
 
 interface Call {
   session: Session;
@@ -106,6 +119,11 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end(out);
       return;
     }
+    if (req.method === "POST" && url.pathname === "/sms") {
+      if (!sms) { res.writeHead(404).end("SMS is off"); return; }
+      res.writeHead(sms.webhook(await body(req), req.headers)).end();
+      return;
+    }
     // What the model sent for a call, for the simulator's side panel.
     if (req.method === "GET" && url.pathname === "/peek") {
       const call = calls.get(url.searchParams.get("sessionId") ?? "");
@@ -128,6 +146,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`Handset simulator  http://localhost:${PORT}`);
     console.log(`USSD callback      POST http://localhost:${PORT}/ussd`);
     console.log(apiKey ? `Model              ${modelName} via ${baseUrl}` : "Model              recorded answers (set LLM_API_KEY for a live model)");
+    console.log(sms ? `SMS webhook        POST http://localhost:${PORT}/sms` : "SMS                off (set SMS_GATE_USER and SMS_GATE_PASS to turn it on)");
     console.log(live ? "Live data          Monid (web search and data APIs)" : "Live data          off (set MONID_API_KEY to turn it on)");
   });
 }
