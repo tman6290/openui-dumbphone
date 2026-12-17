@@ -24,7 +24,7 @@ describe("SMS front door", () => {
   it("greets, then answers a typed question, one text each", async () => {
     const { gw, sent } = setup();
     await gw.receive("+15550100", "Hi");
-    expect(sent[0].text).toContain("1.Plan a Tokyo weekend");
+    expect(sent[0].text).toContain("1.Plan a weekend");
     await gw.receive("+15550100", "capital of france");
     expect(sent[1].to).toBe("+15550100");
     expect(sent[1].text).toContain("Paris is the capital of France.");

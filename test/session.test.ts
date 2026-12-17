@@ -5,7 +5,7 @@ import { Session, type Model } from "../src/session.js";
 import { gsmLength } from "../src/gsm.js";
 
 const fx = (n: string) => readFileSync(new URL(`../fixtures/${n}.oui`, import.meta.url), "utf8");
-const HOME = `root = Stack([TextContent("Ask anything."), Buttons([Button("Tokyo weekend"), Button("Split a bill")])])`;
+const HOME = `root = Stack([TextContent("Ask anything."), Buttons([Button("Plan a weekend"), Button("Split a bill")])])`;
 
 function scripted(replies: string[], seen: any[] = [], chunkMs = 0): Model {
   let i = 0;
@@ -33,14 +33,14 @@ async function play(s: Session, inputs: (string | null)[]) {
 
 describe("keypad session", () => {
   it("shows home, then an itinerary as nested menus", async () => {
-    const s = make([fx("tokyo")]);
+    const s = make([fx("weekend")]);
     const o = await play(s, [null, "1", "1", "1", "0", "0", "0"]);
     console.log(o.join("\n-----\n"));
-    expect(o[0]).toContain("1.Tokyo weekend");
-    expect(o[1]).toContain("Tokyo weekend");
+    expect(o[0]).toContain("1.Plan a weekend");
+    expect(o[1]).toContain("Your weekend");
     expect(o[1]).toContain("1.Saturday");
-    expect(o[2]).toContain("Tsukiji");
-    expect(o[3]).toContain("Sushi breakfast");
+    expect(o[2]).toContain("Morning market");
+    expect(o[3]).toContain("Breakfast at the food stalls");
     expect(o[6]).toContain("Ask anything");
   });
 
@@ -61,7 +61,7 @@ describe("keypad session", () => {
   });
 
   it("sends a partial screen while the model is still writing", async () => {
-    const s = make([fx("tokyo")], [], 120, 300);
+    const s = make([fx("weekend")], [], 120, 300);
     const first = await s.handle(null);
     const second = await s.handle("1");
     console.log(second);

@@ -88,7 +88,7 @@ describe("SMS webhook", () => {
     await gw.receive("+15550100", "3");
     expect(asked).toBe(0);
     expect(sent[0]).toMatch(/^Session ended\.\n/);
-    expect(sent[0]).toContain("1.Plan a Tokyo weekend");
+    expect(sent[0]).toContain("1.Plan a weekend");
     await gw.receive("+15550100", "3");
     expect(asked).toBe(1);
   });

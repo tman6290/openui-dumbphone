@@ -75,7 +75,7 @@ await screen("1.");
 await sleep(1400);
 
 await caption("The model replies in <em>OpenUI Lang</em>. Standard component library. No special phone format.");
-await pick(/tokyo/i);
+await pick(/weekend/i);
 await screen("0.Back");
 await done();
 await sleep(2200);

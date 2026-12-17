@@ -214,7 +214,7 @@ export function recorded(): Model {
     let reply: string;
     if (last.includes("<context>") && last.includes("total")) reply = splitReply(last);
     else if (/bill|split/.test(last)) reply = load("bill");
-    else if (/tokyo|weekend|trip|plan/.test(last)) reply = load("tokyo");
+    else if (/weekend|trip|plan/.test(last)) reply = load("weekend");
     else reply = load("offline");
     for (const piece of reply.match(/.{1,12}/gs) ?? []) {
       if (signal.aborted) return;

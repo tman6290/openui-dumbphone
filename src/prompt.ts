@@ -21,7 +21,7 @@ export const systemPrompt: string = openuiLibrary.prompt({ ...openuiPromptOption
 export const HOME = `root = Stack([hello, picks])
 hello = TextContent("AI on any phone. Type a question, or pick one:")
 picks = Buttons([b1, b2, b3])
-b1 = Button("Plan a Tokyo weekend", @ToAssistant("Plan a weekend in Tokyo for a first-time visitor"))
+b1 = Button("Plan a weekend", @ToAssistant("Plan my weekend. Use my city if you know it. If you do not, ask me for it first."))
 b2 = Button("Split a dinner bill", @ToAssistant("Help me split a dinner bill between friends"))
 b3 = Button("Quiz me", @ToAssistant("Give me a 3 question general knowledge quiz, one question at a time"))
 `;

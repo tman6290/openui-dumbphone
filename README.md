@@ -6,7 +6,7 @@ The model answers in **OpenUI Lang**, using OpenUI's standard component library,
 
 The same response renders in OpenUI's React renderer. The simulator shows both at once.
 
-![Tokyo weekend on a keypad phone and in a browser](docs/tokyo.png)
+![A weekend plan on a keypad phone and in a browser](docs/weekend.png)
 
 ## Why
 
@@ -23,7 +23,7 @@ npm start                   # http://localhost:3000
 
 Dial `*384#` on the handset and press SEND. Then pick an option or type a question.
 
-Without a key the server replays two recorded answers (Tokyo weekend, bill split) so you can see the pipeline run. With a key every answer comes live from the model:
+Without a key the server replays two recorded answers (a weekend plan, bill split) so you can see the pipeline run. With a key every answer comes live from the model:
 
 ```bash
 npx @openuidev/cli@latest generate-api-key   # free OpenUI Cloud key, written to .env
