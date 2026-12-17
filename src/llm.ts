@@ -36,6 +36,8 @@ export interface ModelConfig {
   tools?: Tool[];
   timeoutMs?: number;
   firstByteMs?: number;
+  /** The longest the whole chain may take to find a provider that starts replying. */
+  findMs?: number;
 }
 
 export interface Backup {
@@ -48,7 +50,12 @@ export interface Backup {
 }
 
 /** After a refusal, a provider is left alone for this long, so each answer does not wait on it again. */
-const REST_MS = 10 * 60_000;
+const REST_MS = 3 * 60_000;
+/** A spent daily allowance does not come back in minutes. */
+const QUOTA_REST_MS = 60 * 60_000;
+const QUOTA = /quota|free-model|credit|\b429\b|rate.?limit/i;
+/** The longest a caller waits for any provider to start writing. Past it, they get a clear screen instead. */
+const FIND_MS = 45_000;
 
 /** How long a provider may take to start replying. */
 const FIRST_BYTE_MS = 25_000;
@@ -67,6 +74,8 @@ const AFTER_LOOKUP = "Refused. This answer already read outside data, and nothin
 
 /** The model or its gateway refused or broke off. `partial` is true when text had already streamed. */
 export class ModelError extends Error {
+  /** Asking again at once would hit the same wall. */
+  noRetry = false;
   constructor(message: string, public partial: boolean) { super(message); }
 }
 
@@ -76,6 +85,8 @@ export function openAiCompatible(cfg: ModelConfig): Model {
     ...(cfg.fallbacks ?? []).map((f) => ({ model: f.model, baseUrl: f.baseUrl ?? cfg.baseUrl, apiKey: f.apiKey ?? cfg.apiKey, extra: f.extra ?? cfg.extra, firstByteMs: f.firstByteMs ?? cfg.firstByteMs ?? FIRST_BYTE_MS })),
   ];
   const restingUntil = providers.map(() => 0);
+  const spent = providers.map(() => false);
+  const final = (message: string) => Object.assign(new ModelError(message, false), { noRetry: true });
 
   return async (history: ChatMessage[], onText, caller, onTool, who) => {
     const offered = (cfg.tools ?? []).filter((t) => !t.available || t.available(who));
@@ -89,7 +100,11 @@ export function openAiCompatible(cfg: ModelConfig): Model {
     let tainted = false;
     // Start with the first provider that has not just refused. If all have, try the first again.
     let at = restingUntil.findIndex((t) => t <= Date.now());
-    if (at < 0) at = 0;
+    if (at < 0) {
+      // Every provider has just failed. One that only stalled may be back; a spent allowance is not.
+      at = providers.findIndex((_p, i) => !spent[i]);
+      if (at < 0) throw final("quota: every AI provider's allowance is used up for now");
+    }
     for (let round = 0; ; round++) {
       // Each provider gets its own clock, and so do the lookups, so one that stalls
       // cannot use up the time the next one needs.
@@ -101,7 +116,7 @@ export function openAiCompatible(cfg: ModelConfig): Model {
         // A provider that accepts the connection and then says nothing is given up on early,
         // so the next one in the chain still has time to answer.
         const slow = new AbortController();
-        const timer = setTimeout(() => slow.abort(), p.firstByteMs);
+        const timer = setTimeout(() => slow.abort(), Math.min(p.firstByteMs, Math.max(3000, giveUpAt - Date.now())));
         try {
           return await fetch(p.baseUrl.replace(/\/$/, "") + "/chat/completions", {
             method: "POST",
@@ -162,6 +177,7 @@ export function openAiCompatible(cfg: ModelConfig): Model {
         return { content, calls };
       };
       let result: Awaited<ReturnType<typeof read>> | undefined;
+      const giveUpAt = Date.now() + (cfg.findMs ?? FIND_MS);
       while (!result) {
         try {
           result = await read(providers[at]);
@@ -170,9 +186,17 @@ export function openAiCompatible(cfg: ModelConfig): Model {
           // A refusal, a dropped connection and a stalled stream all count, as long as the caller did not hang up.
           const clean = err instanceof ModelError ? !err.partial : !caller.aborted && !shown;
           console.error(`${new Date().toISOString()} model: ${providers[at].model} gave up: ${why(err)}`);
-          if (!clean || at + 1 >= providers.length) throw err instanceof ModelError ? err : new Error(why(err));
-          restingUntil[at] = Date.now() + REST_MS;
-          at++;
+          if (!clean) throw err instanceof ModelError ? err : new Error(why(err));
+          spent[at] = QUOTA.test(why(err));
+          restingUntil[at] = Date.now() + (spent[at] ? QUOTA_REST_MS : REST_MS);
+          // Next: a provider that is not resting. With one provider, the caller's own retry covers a blip.
+          let next = at + 1;
+          while (next < providers.length && restingUntil[next] > Date.now()) next++;
+          if (providers.length === 1) throw err instanceof ModelError ? err : new Error(why(err));
+          if (next >= providers.length || Date.now() >= giveUpAt) {
+            throw final(spent.some(Boolean) ? `quota: the free AI allowance is used up and the backups gave no answer (${why(err)})` : `no provider answered (${why(err)})`);
+          }
+          at = next;
         }
       }
       const { content, calls } = result;

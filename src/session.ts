@@ -169,7 +169,7 @@ export class Session {
     };
     run()
       // One retry covers a dropped connection or a stalled stream.
-      .catch((err) => { if (abort.signal.aborted) throw err; return run(); })
+      .catch((err) => { if (abort.signal.aborted || err?.noRetry) throw err; return run(); })
       .then(() => {
         if (abort.signal.aborted) return;
         this.streaming = false;

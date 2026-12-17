@@ -109,7 +109,7 @@ export function createApp(cfg: AppConfig = {}) {
   const backupEffort = env.BACKUP_LLM_REASONING_EFFORT ?? "";
   const fallbacks = [
     ...(fallbackModel ? [{ model: fallbackModel }] : []),
-    ...(backupKey ? backupModels.map((model) => ({ model, baseUrl: backupUrl, apiKey: backupKey, extra: backupEffort ? { reasoning_effort: backupEffort } : {}, firstByteMs: num("BACKUP_FIRST_BYTE_MS", 10_000) })) : []),
+    ...(backupKey ? backupModels.map((model) => ({ model, baseUrl: backupUrl, apiKey: backupKey, extra: backupEffort ? { reasoning_effort: backupEffort } : {}, firstByteMs: num("BACKUP_FIRST_BYTE_MS", 35_000) })) : []),
   ];
   // A phone call is waiting on the answer, so the model is asked not to deliberate for long.
   const effort = env.LLM_REASONING_EFFORT ?? "minimal";

@@ -307,3 +307,19 @@ describe("simulator-only extras", () => {
     expect(await ussd({ sessionId: "sim", text: "a question", simulator: "1", waitMs: "5000" })).toContain("Fine.");
   });
 });
+
+describe("when every provider's allowance is spent", () => {
+  it("fails at once on the next question, with no second walk down the chain", async () => {
+    let asked = 0;
+    vi.stubGlobal("fetch", async () => { asked++; return new Response(`data: ${JSON.stringify({ error: { message: "You've used today's free-model requests." } })}\n\n`, { status: 200 }); });
+    const model = openAiCompatible({ baseUrl: "http://a.test", apiKey: "k", model: "a", system: "", fallbacks: [{ model: "b" }] });
+    const ask = () => model([{ role: "user", content: "q" }], () => {}, new AbortController().signal);
+    await expect(ask()).rejects.toMatchObject({ noRetry: true, message: expect.stringContaining("quota") });
+    expect(asked).toBe(2);
+    await expect(ask()).rejects.toMatchObject({ noRetry: true });
+    expect(asked).toBe(2);
+    const s = new Session({ library, home: HOME, deadlineMs: 2000, model });
+    expect(await s.handle("why is the sky blue")).toContain("used up its allowance for today");
+    expect(asked).toBe(2);
+  });
+});
