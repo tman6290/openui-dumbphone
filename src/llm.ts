@@ -1,7 +1,7 @@
 // Model access. Any OpenAI-compatible chat completions endpoint works, streamed.
 
 import { readFileSync } from "node:fs";
-import type { ChatMessage, Model } from "./session.js";
+import type { ChatMessage, Model, ToolEvent } from "./session.js";
 
 /** Something the model may call while it writes an answer, such as a live data lookup. */
 export interface Tool {
@@ -9,6 +9,8 @@ export interface Tool {
   description: string;
   /** JSON Schema of the arguments. */
   parameters: Record<string, unknown>;
+  /** Short description of one call, for the simulator's side panel. */
+  label?(args: Record<string, any>): string;
   run(args: Record<string, any>, signal: AbortSignal): Promise<string>;
 }
 
@@ -20,8 +22,6 @@ export interface ModelConfig {
   /** Extra request fields, such as reasoning_effort. */
   extra?: Record<string, unknown>;
   tools?: Tool[];
-  /** Called when the model uses a tool, for the simulator's side panel. */
-  onToolCall?: (name: string, args: unknown) => void;
 }
 
 const MAX_TOOL_ROUNDS = 3;
@@ -31,7 +31,7 @@ export function openAiCompatible(cfg: ModelConfig): Model {
     ? cfg.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }))
     : undefined;
 
-  return async (history: ChatMessage[], onText, signal) => {
+  return async (history: ChatMessage[], onText, signal, onTool) => {
     const messages: any[] = [{ role: "system", content: cfg.system }, ...history];
     for (let round = 0; ; round++) {
       const res = await fetch(cfg.baseUrl.replace(/\/$/, "") + "/chat/completions", {
@@ -75,18 +75,29 @@ export function openAiCompatible(cfg: ModelConfig): Model {
         content: content || null,
         tool_calls: pending.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.args || "{}" } })),
       });
-      for (const c of pending) {
-        const tool = cfg.tools?.find((t) => t.name === c.name);
-        let result: string;
-        try {
-          const args = JSON.parse(c.args || "{}");
-          cfg.onToolCall?.(c.name, args);
-          result = tool ? await tool.run(args, signal) : `Unknown tool ${c.name}`;
-        } catch (err: any) {
-          result = `Tool failed: ${String(err?.message ?? err).slice(0, 200)}`;
-        }
-        messages.push({ role: "tool", tool_call_id: c.id, content: result });
-      }
+      // Lookups of one round run side by side: the caller is waiting on a phone.
+      const results = await Promise.all(
+        pending.map(async (c) => {
+          const tool = cfg.tools?.find((t) => t.name === c.name);
+          const event: ToolEvent = { name: c.name, label: c.name, status: "running", ms: 0 };
+          const started = Date.now();
+          let result: string;
+          try {
+            const args = JSON.parse(c.args || "{}");
+            event.label = tool?.label?.(args) ?? c.name;
+            onTool?.(event);
+            result = tool ? await tool.run(args, signal) : `Unknown tool ${c.name}`;
+            event.status = "done";
+          } catch (err: any) {
+            result = `Tool failed: ${String(err?.message ?? err).slice(0, 200)}`;
+            event.status = "failed";
+          }
+          event.ms = Date.now() - started;
+          onTool?.(event);
+          return result;
+        }),
+      );
+      pending.forEach((c, i) => messages.push({ role: "tool", tool_call_id: c.id, content: results[i] }));
     }
   };
 }

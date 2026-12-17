@@ -6,7 +6,8 @@ import { readFileSync, existsSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openAiCompatible, recorded } from "./llm.js";
-import { HOME, library, systemPrompt } from "./prompt.js";
+import { LIVE_DATA_NOTE, monidTools } from "./monid.js";
+import { HOME, HOME_LIVE, library, systemPrompt } from "./prompt.js";
 import { Session } from "./session.js";
 
 try { process.loadEnvFile(); } catch { /* no .env file */ }
@@ -24,7 +25,15 @@ const modelName = process.env.LLM_MODEL || "google/gemini-4-hydrogen-free";
 const effort = process.env.LLM_REASONING_EFFORT ?? "minimal";
 const extra = effort ? { reasoning_effort: effort } : undefined;
 
-const model = apiKey ? openAiCompatible({ baseUrl, apiKey, model: modelName, system: systemPrompt, extra }) : recorded();
+// With a Monid key the model can look up live data (web search and any data API Monid lists).
+const monidKey = process.env.MONID_API_KEY || "";
+const live = Boolean(apiKey && monidKey);
+const tools = live ? monidTools({ apiKey: monidKey, maxUsdPerCall: Number(process.env.MONID_MAX_USD ?? 0.06) }) : undefined;
+const home = live ? HOME_LIVE : HOME;
+
+const model = apiKey
+  ? openAiCompatible({ baseUrl, apiKey, model: modelName, system: live ? systemPrompt + "\n" + LIVE_DATA_NOTE : systemPrompt, extra, tools })
+  : recorded();
 
 interface Call {
   session: Session;
@@ -56,7 +65,7 @@ async function ussd(params: URLSearchParams): Promise<string> {
   let call = calls.get(id);
   let input: string | null;
   if (!call) {
-    call = { session: new Session({ library, model, home: HOME, limit: LIMIT, deadlineMs: DEADLINE }), seen: "" };
+    call = { session: new Session({ library, model, home, limit: LIMIT, deadlineMs: DEADLINE }), seen: "" };
     calls.set(id, call);
     // Dialling *code*1# arrives as a first request that already carries input.
     input = text || null;
@@ -101,7 +110,7 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/peek") {
       const call = calls.get(url.searchParams.get("sessionId") ?? "");
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(
-        JSON.stringify(call ? { source: call.session.src, streaming: call.session.streaming, state: call.session.state } : { source: "", streaming: false, state: {} }),
+        JSON.stringify(call ? { source: call.session.src, streaming: call.session.streaming, state: call.session.state, tools: call.session.tools, live } : { source: "", streaming: false, state: {}, tools: [], live }),
       );
       return;
     }
@@ -119,5 +128,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`Handset simulator  http://localhost:${PORT}`);
     console.log(`USSD callback      POST http://localhost:${PORT}/ussd`);
     console.log(apiKey ? `Model              ${modelName} via ${baseUrl}` : "Model              recorded answers (set LLM_API_KEY for a live model)");
+    console.log(live ? "Live data          Monid (web search and data APIs)" : "Live data          off (set MONID_API_KEY to turn it on)");
   });
 }

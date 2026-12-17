@@ -15,7 +15,15 @@ export interface ChatMessage {
 }
 
 /** Streams one assistant reply. Call onText with each new piece of OpenUI Lang. */
-export type Model = (messages: ChatMessage[], onText: (delta: string) => void, signal: AbortSignal) => Promise<void>;
+export type Model = (messages: ChatMessage[], onText: (delta: string) => void, signal: AbortSignal, onTool?: (event: ToolEvent) => void) => Promise<void>;
+
+/** One live data lookup the model made while answering. The same object is updated when it ends. */
+export interface ToolEvent {
+  name: string;
+  label: string;
+  status: "running" | "done" | "failed";
+  ms: number;
+}
 
 export interface SessionConfig {
   library: any;
@@ -47,6 +55,8 @@ export class Session {
   src = "";
   streaming = false;
   failed: string | null = null;
+  /** Live data lookups made for the response on screen. */
+  tools: ToolEvent[] = [];
   /** Earlier responses, for Back at the top of an answer. */
   private past: string[] = [];
   private rt!: RendererRuntime;
@@ -93,6 +103,7 @@ export class Session {
     this.src = src;
     this.streaming = false;
     this.failed = null;
+    this.tools = [];
     this.mountRuntime();
   }
 
@@ -113,6 +124,7 @@ export class Session {
     this.src = "";
     this.streaming = true;
     this.failed = null;
+    const tools: ToolEvent[] = (this.tools = []);
     this.mountRuntime();
     const abort = (this.abort = new AbortController());
     const messages = this.history.slice();
@@ -122,7 +134,9 @@ export class Session {
         if (abort.signal.aborted) return;
         buffer += delta;
         this.src = stripFence(buffer);
-      }, abort.signal)
+      }, abort.signal, (event) => {
+        if (!abort.signal.aborted && !tools.includes(event)) tools.push(event);
+      })
       .then(() => {
         if (abort.signal.aborted) return;
         this.streaming = false;
@@ -428,7 +442,7 @@ export class Session {
     const canBack = !numberEntry && (frame.page > 0 || this.stack.length > 1 || !this.atHome);
 
     let body = page.body;
-    if (!body && this.streaming) body = "Writing your answer. Press 9 to see it.";
+    if (!body && this.streaming) body = this.tools.some((t) => t.status === "running") ? "Looking it up live. Press 9 to see it." : "Writing your answer. Press 9 to see it.";
     if (this.failed && !this.src) body = `Could not get an answer (${toGsm7(this.failed)}).`;
     if (!body && !this.streaming) body = "Nothing to show.";
     if (this.streaming && last && page.body) body += "\n...";

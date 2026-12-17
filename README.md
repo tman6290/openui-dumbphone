@@ -81,6 +81,20 @@ Text is folded into the GSM 7-bit alphabet first (`src/gsm.ts`). One emoji would
 
 USSD is request and response, and gateways give up after a few seconds. The server holds each reply until a full screen has streamed in or `USSD_DEADLINE_MS` passes, then sends what it has with `9.More`. The caller reads screen one while the model writes screen three.
 
+## Live data with Monid
+
+A keypad phone has no browser, so the answer has to bring today's facts with it. With a `MONID_API_KEY` in `.env`, the model gets three tools backed by [Monid](https://monid.ai), which puts many data APIs behind one key:
+
+| Tool | Does |
+| --- | --- |
+| `web_search` | Searches the live web for news, prices, scores, opening hours |
+| `find_data` | Asks Monid's discovery endpoint for a data source that fits the need, and returns its input schema |
+| `run_data` | Calls the source that `find_data` returned |
+
+The server knows no weather or currency API. Ask for the weather in Lisbon and the model finds a forecast source through Monid, calls it, and writes the result as OpenUI Lang. The simulator shows each lookup above the model's reply. The phone shows `Looking it up live.` until the first screen is ready.
+
+`MONID_MAX_USD` (default `0.06`) hides sources that cost more per call, and `run_data` only accepts sources that `find_data` offered. Code: `src/monid.ts`.
+
 ## On a real network
 
 `POST /ussd` accepts the Africa's Talking callback (`sessionId`, `phoneNumber`, `serviceCode`, `text`) and answers `CON ...`. To put it behind their gateway:
@@ -112,6 +126,6 @@ The suite crawls every reachable screen of a response that uses the whole standa
 
 ## Built with
 
-[OpenUI](https://github.com/thesysdev/openui) (`@openuidev/lang-core`, `@openuidev/react-lang`, `@openuidev/react-ui`), Node 22, TypeScript. The LCD font is VT323 (SIL Open Font License).
+[OpenUI](https://github.com/thesysdev/openui) (`@openuidev/lang-core`, `@openuidev/react-lang`, `@openuidev/react-ui`), [Monid](https://monid.ai) for live data, Node 22, TypeScript. The LCD font is VT323 (SIL Open Font License).
 
 MIT licence.

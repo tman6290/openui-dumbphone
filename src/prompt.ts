@@ -24,3 +24,9 @@ b1 = Button("Plan a Tokyo weekend", @ToAssistant("Plan a weekend in Tokyo for a 
 b2 = Button("Split a dinner bill", @ToAssistant("Help me split a dinner bill between friends"))
 b3 = Button("Quiz me", @ToAssistant("Give me a 3 question general knowledge quiz, one question at a time"))
 `;
+
+/** The first screen when live data is on: one pick needs today's facts. */
+export const HOME_LIVE = HOME.replace(
+  /b3 = .*/,
+  `b3 = Button("Weather right now", @ToAssistant("What is the weather right now in Lisbon, and what should I wear?"))`,
+);

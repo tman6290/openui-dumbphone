@@ -141,6 +141,16 @@ body.live .source .tag::before { background: var(--amber); box-shadow: 0 0 10px 
 iframe { border: 0; flex: 1; width: 100%; background: #fff; border-top: 1px solid var(--hair); }
 
 pre#source { margin: 0; padding: 2px 16px 14px; overflow: auto; flex: 1; font: 12.5px/1.6 "Geist Mono", ui-monospace, monospace; color: #4a453c; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: #cfc8ba transparent; }
+#tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px; flex: none; }
+#tools:not(:empty) { padding-bottom: 10px; }
+.tool { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; font-size: 12px; color: var(--ink); padding: 5px 10px 5px 9px; border-radius: 99px; background: rgba(255,255,255,.7); box-shadow: inset 0 0 0 1px var(--hair); animation: chip .5s var(--ease) both; }
+.tool i { width: 6px; height: 6px; border-radius: 50%; background: #3f8f5a; flex: none; }
+.tool.running i { background: var(--amber); animation: pulse 1s var(--ease) infinite; }
+.tool.failed i { background: #b5483a; }
+.tool span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool em { font-style: normal; color: var(--dim); font-variant-numeric: tabular-nums; flex: none; }
+@keyframes chip { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.7); opacity: .45; } }
 pre#source:empty::before { content: "The model's reply prints here as it arrives."; color: var(--faint); font-family: "Geist", sans-serif; font-size: 13px; }
 #source .id { color: #b4610f; } #source .cmp { color: #1f6f95; } #source .str { color: #3f6b2f; } #source .act { color: #a2427a; }
 body.live pre#source::after { content: ""; display: inline-block; width: 7px; height: 14px; background: var(--amber); vertical-align: -2px; margin-left: 2px; animation: blink .8s steps(1) infinite; }
@@ -209,7 +219,8 @@ body.rec #cap { display: flex; position: fixed; left: 0; right: 0; bottom: 0; he
     </div></article>
     <div class="row">
       <article class="card source rise" style="--d:.24s"><div class="core">
-        <div class="head"><span class="tag">Model reply</span><span class="note">OpenUI Lang</span></div>
+        <div class="head"><span class="tag">Model reply</span><span class="note" id="srcNote">OpenUI Lang</span></div>
+        <div id="tools"></div>
         <pre id="source"></pre>
       </div></article>
       <article class="card stats rise" style="--d:.32s"><div class="core">
@@ -328,7 +339,17 @@ window.addEventListener("keydown", (e) => {
 });
 
 // ---------- right side ----------
-let lastSource = null, lastStreaming = null, lastState = "{}", reactReady = false;
+let lastSource = null, lastStreaming = null, lastState = "{}", lastTools = "[]", reactReady = false;
+// Live lookups the model made for this reply (Monid).
+function drawTools(tools) {
+  const key = JSON.stringify(tools);
+  if (key === lastTools) return;
+  const box = $("tools"), had = box.children.length;
+  box.innerHTML = tools.map((t) => `<div class="tool ${esc(t.status)}"><i></i><span>${esc(t.label)}</span><em>${t.status === "running" ? "live" : (t.ms / 1000).toFixed(1) + " s"}</em></div>`).join("");
+  // Only a new chip animates in.
+  [...box.children].forEach((el, i) => { if (i < had && lastTools !== "[]") el.style.animation = "none"; });
+  lastTools = key;
+}
 function highlight(src) {
   return esc(src).replace(/("(?:[^"\\]|\\.)*")/g, '<span class="str">$1</span>').replace(/^([A-Za-z_$][\w$]*)(\s*=)/gm, '<span class="id">$1</span>$2')
     .replace(/\b([A-Z][A-Za-z0-9]*)\(/g, '<span class="cmp">$1</span>(').replace(/(@[A-Za-z]+)/g, '<span class="act">$1</span>');
@@ -340,6 +361,8 @@ async function peek() {
   try {
     const r = await (await fetch("/peek?sessionId=" + encodeURIComponent(S.sessionId))).json();
     document.body.classList.toggle("live", !!r.streaming);
+    drawTools(r.tools || []);
+    $("srcNote").textContent = r.live ? "OpenUI Lang, live data by Monid" : "OpenUI Lang";
     const state = JSON.stringify(r.state || {});
     if (r.source === lastSource && r.streaming === lastStreaming && state === lastState) return;
     const sameSource = r.source === lastSource;
