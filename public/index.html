@@ -273,7 +273,7 @@ function draw() {
 
 async function request() {
   S.mode = "wait"; draw();
-  const body = new URLSearchParams({ sessionId: S.sessionId, serviceCode: S.dial || "*384#", phoneNumber: "+15550100", networkCode: "99999", text: S.replies.join("*") });
+  const body = new URLSearchParams({ sessionId: S.sessionId, serviceCode: S.dial || "*384#", phoneNumber: "+15550100", networkCode: "99999", text: S.replies.join("*"), waitMs: "40000" });
   try {
     const text = await (await fetch("/ussd", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body })).text();
     if (S.mode !== "wait") return; // hung up meanwhile

@@ -84,7 +84,10 @@ async function ussd(params: URLSearchParams): Promise<string> {
     input = text || null;
   } else input = newestInput(call.seen, text);
   call.seen = text;
-  const screen = await call.session.handle(input);
+  // A carrier gateway drops a call that waits too long, so DEADLINE is short. A client with
+  // no such limit, like the built-in simulator, may ask the server to hold the reply longer.
+  const patience = Math.min(Number(params.get("waitMs")) || DEADLINE, 60_000);
+  const screen = await call.session.handle(input, patience);
   return `CON ${screen}`;
 }
 

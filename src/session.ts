@@ -68,6 +68,8 @@ export class Session {
   state: Record<string, unknown> = {};
   readonly limit: number;
   private readonly deadlineMs: number;
+  /** How long the reply in progress may wait. A carrier gateway is strict; SMS and the simulator are patient. */
+  private waitMs = 0;
   lastSeen = Date.now();
 
   constructor(private cfg: SessionConfig) {
@@ -385,9 +387,10 @@ export class Session {
   // ----- the one entry point -----
 
   /** Handle one reply from the handset (null when the call has just connected) and return the next screen. */
-  async handle(input: string | null): Promise<string> {
+  async handle(input: string | null, waitMs = this.deadlineMs): Promise<string> {
     this.lastSeen = Date.now();
     const started = Date.now();
+    this.waitMs = waitMs;
     this.notice = "";
     const text = input?.trim() ?? "";
     if (text) {
@@ -432,7 +435,7 @@ export class Session {
     while (this.streaming) {
       const { pages, frame } = this.pagesNow();
       if (pages.length > frame.page + 1) break;
-      if (Date.now() - started > this.deadlineMs) break;
+      if (Date.now() - started > this.waitMs) break;
       await sleep(60);
     }
     const { pages, frame, numberEntry } = this.pagesNow();
@@ -442,7 +445,7 @@ export class Session {
     const canBack = !numberEntry && (frame.page > 0 || this.stack.length > 1 || !this.atHome);
 
     let body = page.body;
-    if (!body && this.streaming) body = this.tools.some((t) => t.status === "running") ? "Looking it up live. Press 9 to see it." : "Writing your answer. Press 9 to see it.";
+    if (!body && this.streaming) body = this.tools.some((t) => t.status === "running") ? "Still looking it up. Press 9 for your answer." : "Still writing. Press 9 for your answer.";
     if (this.failed && !this.src) body = `Could not get an answer (${toGsm7(this.failed)}).`;
     if (!body && !this.streaming) body = "Nothing to show.";
     if (this.streaming && last && page.body) body += "\n...";

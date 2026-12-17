@@ -33,7 +33,7 @@ const done = async () => {
     await sleep(350);
     await waitModel();
     const text = await body();
-    if (!/Press 9 to see it|\n\.\.\.\n/.test(text)) return;
+    if (!/Press 9 for your answer|\n\.\.\.\n/.test(text)) return;
     await sleep(700);
     await key("9", 450); await send();
     await sleep(400);

@@ -79,7 +79,9 @@ Text is folded into the GSM 7-bit alphabet first (`src/gsm.ts`). One emoji would
 
 ## Streaming over USSD
 
-USSD is request and response, and gateways give up after a few seconds. The server holds each reply until a full screen has streamed in or `USSD_DEADLINE_MS` passes, then sends what it has with `9.More`. The caller reads screen one while the model writes screen three.
+USSD is request and response, and a carrier gateway drops a call that waits more than a few seconds. On `POST /ussd` the server holds each reply until a full screen has streamed in or `USSD_DEADLINE_MS` (9 seconds) passes. Most answers land inside that window and appear with no extra key press. A slow one, such as an answer that needs a live lookup, gets a holding screen and `9` fetches the answer.
+
+SMS has no such limit, so a real handset on the SMS route gets its answer as one text with nothing to press. The built-in simulator sends `waitMs=40000` for the same reason: no carrier sits between it and the server.
 
 ## Live data with Monid
 
