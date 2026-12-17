@@ -5,6 +5,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { gsmLength, toGsm7 } from "./gsm.js";
+import type { Tool } from "./llm.js";
 import type { Session } from "./session.js";
 
 export interface SmsConfig {
@@ -24,7 +25,7 @@ const HINT = "0 back, 00 home, or type a question.";
 
 const digits = (n: string) => n.replace(/\D/g, "").replace(/^0+/, "");
 /** "+234 803 ..." and "0803 ..." are the same caller. */
-const sameNumber = (a: string, b: string) => {
+export const sameNumber = (a: string, b: string) => {
   const x = digits(a), y = digits(b);
   return x.length >= 7 && y.length >= 7 && (x.endsWith(y.slice(-10)) || y.endsWith(x.slice(-10)));
 };
@@ -128,5 +129,49 @@ export function smsGateSender(user: string, pass: string, baseUrl = "https://api
       body: JSON.stringify({ phoneNumbers: [to], textMessage: { text } }),
     });
     if (!res.ok) throw new Error(`SMS gateway HTTP ${res.status}`);
+  };
+}
+
+/** Added to the system prompt when the caller can text other people. */
+export const TEXT_OTHERS_NOTE = `
+You can text other people for the caller with send_texts, for example each friend's share of a bill. Ask for the phone numbers if you do not have them (a text Input, numbers separated by spaces). Send only when the caller asked for it, one short message per person, and then confirm who was texted. If a number is refused, say that the owner of this service has not approved it.`;
+
+/**
+ * Lets the model text people other than the caller. Only numbers on the owner's allow list
+ * can be reached, so the service cannot be used to message strangers.
+ */
+export function sendTextsTool(cfg: { send: (to: string, text: string) => Promise<void>; allow: string[]; spend: () => boolean }): Tool {
+  return {
+    name: "send_texts",
+    description: "Text up to 5 other people on the caller's behalf, such as each friend's share of a bill. Each message should stand alone: the reader has not seen this conversation.",
+    parameters: {
+      type: "object",
+      properties: {
+        texts: {
+          type: "array",
+          maxItems: 5,
+          items: { type: "object", properties: { to: { type: "string", description: "Phone number" }, text: { type: "string", description: "The message, under 120 characters" } }, required: ["to", "text"] },
+        },
+      },
+      required: ["texts"],
+    },
+    available: (who) => who?.channel === "sms" && Boolean(who.address) && cfg.allow.length > 0,
+    label: (a) => `Text ${Array.isArray(a.texts) ? a.texts.length : 0} people`,
+    async run(a, _signal, who) {
+      if (!who?.address) return "No caller.";
+      const out: string[] = [];
+      for (const item of (Array.isArray(a.texts) ? a.texts : []).slice(0, 5)) {
+        const to = String(item?.to ?? "").trim(), text = String(item?.text ?? "").replace(/\s+/g, " ").trim();
+        if (!to || !text) { out.push(`${to || "?"}: skipped, number or message missing`); continue; }
+        if (sameNumber(to, who.address)) { out.push(`${to}: skipped, that is the caller's own number`); continue; }
+        const approved = cfg.allow.find((n) => sameNumber(n, to));
+        if (!approved) { out.push(`${to}: refused, not an approved number`); continue; }
+        if (!cfg.spend()) { out.push(`${to}: not sent, today's text allowance is used up`); continue; }
+        // The reader is told who asked, and gets the approved spelling of their number.
+        try { await cfg.send(approved, toGsm7(`From ${who.address}: ${text}`).slice(0, 160)); out.push(`${to}: sent`); }
+        catch { out.push(`${to}: failed to send`); }
+      }
+      return out.join("\n") || "Nothing to send.";
+    },
   };
 }

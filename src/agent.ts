@@ -177,7 +177,8 @@ export class Agent {
   /** Lines added to the system prompt for one caller: the time, and what is known about them. */
   briefing(who: CallerContext | undefined): string {
     const facts = this.factsOf(who?.user);
-    return `Now: ${this.clock()} (${this.timeZone}).` + (facts.length ? `\nKnown about this caller, from earlier calls: ${facts.join("; ")}.` : "");
+    // The zone's name is left out: a city in it would steer answers toward one country.
+    return `Now, on the caller's clock: ${this.clock()}.` + (facts.length ? `\nKnown about this caller, from earlier calls: ${facts.join("; ")}.` : "");
   }
 
   // ----- tools -----

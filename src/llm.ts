@@ -31,6 +31,7 @@ export interface ModelConfig {
   extra?: Record<string, unknown>;
   tools?: Tool[];
   timeoutMs?: number;
+  firstByteMs?: number;
 }
 
 export interface Backup {
@@ -42,6 +43,9 @@ export interface Backup {
 
 /** After a refusal, a provider is left alone for this long, so each answer does not wait on it again. */
 const REST_MS = 10 * 60_000;
+
+/** How long a provider may take to start replying. */
+const FIRST_BYTE_MS = 25_000;
 
 const MAX_TOOL_ROUNDS = 3;
 /** A model that asks for a pile of lookups gets the first few. Each one costs money and time. */
@@ -75,20 +79,37 @@ export function openAiCompatible(cfg: ModelConfig): Model {
     for (let round = 0; ; round++) {
       // The clock covers one round: the model's stream and the lookups it asks for.
       const signal = AbortSignal.any([caller, AbortSignal.timeout(cfg.timeoutMs ?? MODEL_TIMEOUT_MS)]);
-      const ask = (p: (typeof providers)[number]) =>
-        fetch(p.baseUrl.replace(/\/$/, "") + "/chat/completions", {
-          method: "POST",
-          signal,
-          headers: { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` },
-          // After the last allowed round the model must answer with what it has.
-          body: JSON.stringify({ model: p.model, stream: true, messages, ...(tools && round < MAX_TOOL_ROUNDS && callsLeft > 0 ? { tools } : {}), ...p.extra }),
-        });
+      const ask = async (p: (typeof providers)[number]) => {
+        // A provider that accepts the connection and then says nothing is given up on early,
+        // so the next one in the chain still has time to answer.
+        const slow = new AbortController();
+        const timer = setTimeout(() => slow.abort(), cfg.firstByteMs ?? FIRST_BYTE_MS);
+        try {
+          return await fetch(p.baseUrl.replace(/\/$/, "") + "/chat/completions", {
+            method: "POST",
+            signal: AbortSignal.any([signal, slow.signal]),
+            headers: { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` },
+            // After the last allowed round the model must answer with what it has.
+            body: JSON.stringify({ model: p.model, stream: true, messages, ...(tools && round < MAX_TOOL_ROUNDS && callsLeft > 0 ? { tools } : {}), ...p.extra }),
+          });
+        } catch (err) {
+          if (slow.signal.aborted && !signal.aborted) throw new ModelError(`no reply from ${p.model}`, false);
+          throw err;
+        } finally {
+          clearTimeout(timer);
+        }
+      };
       // One round of the model's stream. Some gateways report a refusal (a spent quota, say)
       // inside a 200 response, so an error event counts the same as an error status.
       const read = async (p: (typeof providers)[number]) => {
-        const res = await ask(p);
-        if (!res.ok || !res.body) throw new ModelError(`model HTTP ${res.status}`, false);
-        const calls: { id: string; name: string; args: string }[] = [];
+        let res = await ask(p);
+        // "Overloaded, try again" usually clears within a second or two.
+        for (let tries = 0; res.status === 503 && tries < 2; tries++) {
+          await new Promise((r) => setTimeout(r, 1500));
+          res = await ask(p);
+        }
+        if (!res.ok || !res.body) throw new ModelError(`model HTTP ${res.status}: ${(await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 300)}`, false);
+        const calls: { id: string; name: string; args: string; extra?: unknown }[] = [];
         let content = "";
         const decoder = new TextDecoder();
         let buf = "";
@@ -107,10 +128,14 @@ export function openAiCompatible(cfg: ModelConfig): Model {
             const delta = event.choices?.[0]?.delta;
             if (typeof delta?.content === "string" && delta.content) { content += delta.content; onText(delta.content); }
             for (const tc of delta?.tool_calls ?? []) {
-              const call = (calls[tc.index ?? 0] ??= { id: "", name: "", args: "" });
+              // Most providers number parallel calls. One that does not sends each call whole, with its own id.
+              const slot = typeof tc.index === "number" ? tc.index : tc.id && calls.at(-1)?.id !== tc.id ? calls.length : Math.max(0, calls.length - 1);
+              const call = (calls[slot] ??= { id: "", name: "", args: "" });
               if (tc.id) call.id = tc.id;
               if (tc.function?.name) call.name += tc.function.name;
               if (tc.function?.arguments) call.args += tc.function.arguments;
+              // Some providers attach a token to a tool call and want it back with the result.
+              if (tc.extra_content) call.extra = tc.extra_content;
             }
           }
         }
@@ -137,7 +162,7 @@ export function openAiCompatible(cfg: ModelConfig): Model {
       messages.push({
         role: "assistant",
         content: content || null,
-        tool_calls: pending.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.args || "{}" } })),
+        tool_calls: pending.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.args || "{}" }, ...(c.extra ? { extra_content: c.extra } : {}) })),
       });
       // Lookups of one round run side by side: the caller is waiting on a phone.
       const results = await Promise.all(

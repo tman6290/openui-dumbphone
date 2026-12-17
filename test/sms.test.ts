@@ -55,3 +55,48 @@ describe("SMS front door", () => {
     expect(gw.webhook(raw, { "x-signature": sig, "x-timestamp": ts })).toBe(200);
   });
 });
+
+import { sendTextsTool } from "../src/sms.js";
+
+describe("texting other people for the caller", () => {
+  const caller = { user: "sms:5550100", address: "+15550100", channel: "sms" as const };
+  function setupTool(allowance = 10) {
+    const sent: { to: string; text: string }[] = [];
+    let left = allowance;
+    const tool = sendTextsTool({ send: async (to, text) => { sent.push({ to, text }); }, allow: ["+15550101", "+15550102"], spend: () => left-- > 0 });
+    return { tool, sent };
+  }
+
+  it("texts approved numbers, names the sender, and refuses the rest", async () => {
+    const { tool, sent } = setupTool();
+    const result = await tool.run({ texts: [
+      { to: "555 0101", text: "Your share of dinner is 33.00" },
+      { to: "+15550102", text: "Your share of dinner is 33.00" },
+      { to: "+19995550123", text: "You won a prize" },
+      { to: "+15550100", text: "note to self" },
+    ] }, new AbortController().signal, caller);
+    expect(sent).toEqual([
+      { to: "+15550101", text: "From +15550100: Your share of dinner is 33.00" },
+      { to: "+15550102", text: "From +15550100: Your share of dinner is 33.00" },
+    ]);
+    expect(result).toContain("+19995550123: refused, not an approved number");
+    expect(result).toContain("caller's own number");
+  });
+
+  it("stops at the daily allowance and at 5 people", async () => {
+    const one = setupTool(1);
+    expect(await one.tool.run({ texts: [{ to: "+15550101", text: "a" }, { to: "+15550102", text: "b" }] }, new AbortController().signal, caller)).toContain("allowance is used up");
+    expect(one.sent).toHaveLength(1);
+    const many = setupTool();
+    await many.tool.run({ texts: Array.from({ length: 9 }, () => ({ to: "+15550101", text: "hi" })) }, new AbortController().signal, caller);
+    expect(many.sent).toHaveLength(5);
+  });
+
+  it("is offered on SMS only, and only with an allow list", () => {
+    const { tool } = setupTool();
+    expect(tool.available!(caller)).toBe(true);
+    expect(tool.available!({ user: "sim:x", address: "x", channel: "simulator" })).toBe(false);
+    expect(tool.available!({ user: "tel:1", address: null, channel: "ussd" })).toBe(false);
+    expect(sendTextsTool({ send: async () => {}, allow: [], spend: () => true }).available!(caller)).toBe(false);
+  });
+});

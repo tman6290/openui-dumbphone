@@ -95,7 +95,7 @@ describe("agent: tools reach the model with the caller attached", () => {
     await model([{ role: "user", content: "remind me in 20 minutes to take tablets" }], () => {}, new AbortController().signal, undefined, sms);
     expect(seen.map((b) => b.model)).toEqual(["strong", "fast", "fast"]);
     expect(seen[1].tools.map((t: any) => t.function.name)).toContain("schedule");
-    expect(seen[1].messages[0].content).toMatch(/Now: Thu,? 17 Dec 2026, 13:00/);
+    expect(seen[1].messages[0].content).toMatch(/clock: Thu,? 17 Dec 2026, 13:00/);
     expect(agent.jobsOf("sms:5550100")).toHaveLength(1);
 
     seen.length = 0;

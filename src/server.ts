@@ -11,7 +11,7 @@ import { openAiCompatible, recorded, type Tool } from "./llm.js";
 import { LIVE_DATA_NOTE, monidTools } from "./monid.js";
 import { HOME, HOME_LIVE, library, systemPrompt } from "./prompt.js";
 import { Session, type CallerContext, type Model } from "./session.js";
-import { smsGateSender, smsGateway } from "./sms.js";
+import { TEXT_OTHERS_NOTE, sendTextsTool, smsGateSender, smsGateway } from "./sms.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
@@ -97,11 +97,12 @@ export function createApp(cfg: AppConfig = {}) {
   // A second provider with its own key, for when the first one's daily allowance is spent.
   const backupKey = env.BACKUP_LLM_API_KEY || env.GEMINI_API_KEY || "";
   const backupUrl = env.BACKUP_LLM_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai";
-  const backupModel = env.BACKUP_LLM_MODEL || "gemini-flash-latest";
-  const backupEffort = env.BACKUP_LLM_REASONING_EFFORT ?? "low";
+  // Google's free tier counts requests per model per day, so several models make a deeper pool.
+  const backupModels = (env.BACKUP_LLM_MODEL || "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash").split(",").map((m) => m.trim()).filter(Boolean);
+  const backupEffort = env.BACKUP_LLM_REASONING_EFFORT ?? "";
   const fallbacks = [
     ...(fallbackModel ? [{ model: fallbackModel }] : []),
-    ...(backupKey ? [{ model: backupModel, baseUrl: backupUrl, apiKey: backupKey, extra: backupEffort ? { reasoning_effort: backupEffort } : {} }] : []),
+    ...(backupKey ? backupModels.map((model) => ({ model, baseUrl: backupUrl, apiKey: backupKey, extra: backupEffort ? { reasoning_effort: backupEffort } : {} })) : []),
   ];
   // A phone call is waiting on the answer, so the model is asked not to deliberate for long.
   const effort = env.LLM_REASONING_EFFORT ?? "minimal";
@@ -111,7 +112,15 @@ export function createApp(cfg: AppConfig = {}) {
     windowMs: num("RATE_WINDOW_MS", 10 * 60_000),
     dailyQuestions: num("DAILY_QUESTIONS", 300),
     dailyLookups: num("DAILY_LOOKUPS", 100),
+    dailyTexts: num("DAILY_TEXTS", 40),
   });
+
+  // SMS: the same menus through an Android phone running SMS Gateway for Android.
+  const smsUser = env.SMS_GATE_USER || "", smsPass = env.SMS_GATE_PASS || "";
+  const smsAllow = (env.SMS_ALLOW ?? "").split(",").map((n) => n.trim()).filter(Boolean);
+  const smsKey = env.SMS_GATE_SIGNING_KEY || "";
+  const smsOpen = env.SMS_OPEN === "1";
+  const smsSend = cfg.sendSms ?? (smsUser && smsPass ? smsGateSender(smsUser, smsPass, env.SMS_GATE_URL || undefined) : null);
 
   // With a Monid key the model can look up live data (web search and any data API Monid lists).
   const monidKey = env.MONID_API_KEY || "";
@@ -125,26 +134,25 @@ export function createApp(cfg: AppConfig = {}) {
     : [];
   // Reminders, scheduled questions and memory. Kept in a file so a restart loses nothing.
   const agent = new Agent({ file: env.DATA_DIR ? join(env.DATA_DIR, "agent.json") : cfg.env ? undefined : "data/agent.json", timeZone: env.LOCAL_TZ, now: cfg.now });
-  const tools = [...lookups, ...agent.tools()];
+  // Texting other people needs a gateway and an allow list: those are the only numbers it can reach.
+  const textOthers = smsSend && smsAllow.length ? [sendTextsTool({ send: smsSend, allow: smsAllow, spend: () => limits.text() })] : [];
+  const tools = [...lookups, ...agent.tools(), ...textOthers];
   const home = live ? HOME_LIVE : HOME;
   const basePrompt = systemPrompt + (live ? "\n" + LIVE_DATA_NOTE : "") + "\n" + AGENT_NOTE;
+  const promptFor = (who: CallerContext | undefined) => `${basePrompt}${textOthers.length && who?.channel === "sms" ? "\n" + TEXT_OTHERS_NOTE : ""}\n\n${agent.briefing(who)}`;
   const model: Model =
     cfg.model ??
     (apiKey
-      ? openAiCompatible({ baseUrl, apiKey, model: modelName, fallbacks, system: (who) => `${basePrompt}\n\n${agent.briefing(who)}`, extra: effort ? { reasoning_effort: effort } : undefined, tools })
+      ? openAiCompatible({ baseUrl, apiKey, model: modelName, fallbacks, system: promptFor, extra: effort ? { reasoning_effort: effort } : undefined, tools })
       : recorded());
 
   const newSession = (caller: string | null, deadlineMs: number, who?: CallerContext) =>
     new Session({ library, model, home, limit: LIMIT, deadlineMs, gate: () => limits.question(caller), who });
 
-  // ----- SMS: the same menus through an Android phone running SMS Gateway for Android -----
-  const smsUser = env.SMS_GATE_USER || "", smsPass = env.SMS_GATE_PASS || "";
-  const smsAllow = (env.SMS_ALLOW ?? "").split(",").map((n) => n.trim()).filter(Boolean);
-  const smsKey = env.SMS_GATE_SIGNING_KEY || "";
-  const smsOpen = env.SMS_OPEN === "1";
+  // ----- SMS gateway -----
   let smsOff = "off (set SMS_GATE_USER and SMS_GATE_PASS to turn it on)";
   let sms: ReturnType<typeof smsGateway> | null = null;
-  if (cfg.sendSms || (smsUser && smsPass)) {
+  if (smsSend) {
     // An unsigned webhook lets anyone make the Android text any number, and an open
     // allow list answers every promo text the SIM receives. Both must be set.
     if (!smsOpen && (!smsKey || !smsAllow.length)) smsOff = "off (set SMS_GATE_SIGNING_KEY and SMS_ALLOW, or SMS_OPEN=1 to answer anyone)";
@@ -152,7 +160,7 @@ export function createApp(cfg: AppConfig = {}) {
       sms = smsGateway({
         // Nothing times out on SMS, so each text waits for a full first screen.
         newSession: (key, from) => newSession("sms:" + key, num("SMS_DEADLINE_MS", 90_000), { user: "sms:" + key, address: from, channel: "sms" }),
-        send: cfg.sendSms ?? smsGateSender(smsUser, smsPass, env.SMS_GATE_URL || undefined),
+        send: smsSend,
         allow: smsAllow,
         signingKey: smsKey || undefined,
         maxChats: MAX_SESSIONS,

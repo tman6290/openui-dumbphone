@@ -109,8 +109,11 @@ A keypad phone cannot run anything in the background, so the server keeps the cl
 | `text me the weather every morning at 7` | At 7 the model looks it up and texts a fresh menu, daily for 14 days |
 | `remember I live in Lisbon` | Later answers use it, on this call and the next |
 | `what have I scheduled` / `cancel item 2` | Lists or cancels |
+| `split 99 between me and 2 friends and text them` | Each friend's phone gets their share, signed with the sender's number |
 
 The model reaches these through five tools: `schedule`, `list_scheduled`, `cancel_scheduled`, `remember`, `forget_all`. Each one acts for the caller on the line and nobody else: a reminder goes to the number that asked. Scheduling needs a line that can receive a text, so it is offered over SMS and in the simulator, and left out on a carrier USSD call. A scheduled answer lands in the caller's own conversation, so replying with a digit opens that menu item.
+
+Texting other people (`send_texts`, in `src/sms.ts`) reaches numbers on `SMS_ALLOW` and no others, 5 people per answer and `DAILY_TEXTS` (40) a day, so the service cannot be turned on strangers.
 
 Set `LOCAL_TZ` (such as `Europe/Lisbon`) so "at 7" means 7 where the callers live. Jobs and memory live in `data/agent.json`. One caller may hold 5 scheduled items.
 
@@ -151,6 +154,7 @@ The server holds paid keys, so it rations them (`src/limits.ts`):
 | `RATE_QUESTIONS` per `RATE_WINDOW_MS` | 10 per 10 minutes | Questions one IP address or phone number may ask |
 | `DAILY_QUESTIONS` | 300 | Model answers per day, all callers |
 | `DAILY_LOOKUPS` | 100 | Paid Monid lookups per day |
+| `DAILY_TEXTS` | 40 | Texts sent to other people per day |
 | `PUBLIC_PATHS` | all | Paths a request through a proxy or tunnel may reach |
 
 One answer may use 4 lookups at most, 2 per round. The server holds 500 calls at once, cuts typed input at 160 characters and sends the model the last 6 turns. A model stream that stalls for 60 seconds is retried once, then the caller gets a screen with `Try again`. Requests from the machine the server runs on skip the per-caller limit.

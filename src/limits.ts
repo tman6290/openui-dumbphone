@@ -8,6 +8,8 @@ export interface LimitsConfig {
   dailyQuestions?: number;
   /** Paid lookups per day, across all callers. */
   dailyLookups?: number;
+  /** Texts sent to other people per day, across all callers. */
+  dailyTexts?: number;
   now?: () => number;
 }
 
@@ -18,6 +20,8 @@ export class Limits {
   private readonly windowMs: number;
   private readonly dailyQuestions: number;
   private readonly dailyLookups: number;
+  private readonly dailyTexts: number;
+  private texts = 0;
   private readonly now: () => number;
   private recent = new Map<string, number[]>();
   private day = "";
@@ -29,12 +33,13 @@ export class Limits {
     this.windowMs = cfg.windowMs ?? 10 * 60_000;
     this.dailyQuestions = cfg.dailyQuestions ?? 300;
     this.dailyLookups = cfg.dailyLookups ?? 100;
+    this.dailyTexts = cfg.dailyTexts ?? 40;
     this.now = cfg.now ?? Date.now;
   }
 
   private rollDay() {
     const today = new Date(this.now()).toISOString().slice(0, 10);
-    if (today !== this.day) { this.day = today; this.questions = 0; this.lookups = 0; }
+    if (today !== this.day) { this.day = today; this.questions = 0; this.lookups = 0; this.texts = 0; }
   }
 
   /** Call before each model answer. Returns a refusal to show the caller, or null to go ahead. */
@@ -58,6 +63,14 @@ export class Limits {
     this.rollDay();
     if (this.lookups >= this.dailyLookups) return false;
     this.lookups++;
+    return true;
+  }
+
+  /** Call before each text sent to someone other than the caller. */
+  text(): boolean {
+    this.rollDay();
+    if (this.texts >= this.dailyTexts) return false;
+    this.texts++;
     return true;
   }
 }

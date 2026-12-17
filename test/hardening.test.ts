@@ -147,6 +147,26 @@ describe("spending", () => {
     await expect(openAiCompatible({ baseUrl: "http://model.test", apiKey: "k", model: "strong", system: "" })([{ role: "user", content: "q" }], () => {}, new AbortController().signal)).rejects.toThrow(/free-model/);
   });
 
+  it("keeps parallel tool calls apart when the provider sends no index, and returns its token", async () => {
+    const bodies: any[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: any) => {
+      const body = JSON.parse(init.body);
+      bodies.push(body);
+      if (body.messages.at(-1).role === "tool") return sse([{ choices: [{ delta: { content: ANSWER } }] }]);
+      return sse([{ choices: [{ delta: { tool_calls: [
+        { id: "a", type: "function", function: { name: "lookup", arguments: '{"q":1}' }, extra_content: { google: { thought_signature: "sig" } } },
+        { id: "b", type: "function", function: { name: "lookup", arguments: '{"q":2}' } },
+      ] } }] }]);
+    });
+    const seen: any[] = [];
+    const tool: Tool = { name: "lookup", description: "", parameters: {}, run: async (a) => { seen.push(a.q); return "x"; } };
+    await openAiCompatible({ baseUrl: "http://model.test", apiKey: "k", model: "m", system: "", tools: [tool] })([{ role: "user", content: "q" }], () => {}, new AbortController().signal);
+    expect(seen.sort()).toEqual([1, 2]);
+    const sentBack = bodies[1].messages.find((m: any) => m.role === "assistant").tool_calls;
+    expect(sentBack.map((c: any) => c.function.name)).toEqual(["lookup", "lookup"]);
+    expect(sentBack[0].extra_content.google.thought_signature).toBe("sig");
+  });
+
   it("cuts off a model stream that stalls", async () => {
     vi.stubGlobal("fetch", (_url: string, init: any) => new Promise((_res, rej) => init.signal.addEventListener("abort", () => rej(init.signal.reason))));
     const model = openAiCompatible({ baseUrl: "http://model.test", apiKey: "k", model: "m", system: "", timeoutMs: 80 });
