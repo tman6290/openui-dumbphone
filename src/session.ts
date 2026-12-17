@@ -54,6 +54,8 @@ export class Session {
   private events: any[] = [];
   private abort: AbortController | null = null;
   private notice = "";
+  /** Form values and $state of the response on screen, as the OpenUI runtime reports them. */
+  state: Record<string, unknown> = {};
   readonly limit: number;
   private readonly deadlineMs: number;
   lastSeen = Date.now();
@@ -73,9 +75,14 @@ export class Session {
   private mountRuntime() {
     this.rt?.unmount();
     this.events = [];
+    this.state = {};
     this.rt = createRendererRuntime({
       library: this.cfg.library,
-      callbacks: () => ({ onAction: (e: any) => this.events.push(e), onError: () => {} }),
+      callbacks: () => ({
+        onAction: (e: any) => this.events.push(e),
+        onStateUpdate: (state: Record<string, unknown>) => { this.state = state; },
+        onError: () => {},
+      }),
     });
     this.stack = [{ t: "screen", path: [], page: 0 }];
   }

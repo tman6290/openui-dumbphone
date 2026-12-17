@@ -97,7 +97,7 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/peek") {
       const call = calls.get(url.searchParams.get("sessionId") ?? "");
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(
-        JSON.stringify(call ? { source: call.session.src, streaming: call.session.streaming } : { source: "", streaming: false }),
+        JSON.stringify(call ? { source: call.session.src, streaming: call.session.streaming, state: call.session.state } : { source: "", streaming: false, state: {} }),
       );
       return;
     }

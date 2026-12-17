@@ -6,6 +6,7 @@ import "@openuidev/react-ui/styles/index.css";
 
 (window as any).mountOpenUI = (el: HTMLElement) => {
   const root = createRoot(el);
-  return (response: string, isStreaming: boolean) =>
-    root.render(<Renderer response={response || null} library={openuiLibrary} isStreaming={isStreaming} />);
+  // `state` carries what the caller typed on the keypad, so the browser form fills in step.
+  return (response: string, isStreaming: boolean, state?: Record<string, any>) =>
+    root.render(<Renderer response={response || null} library={openuiLibrary} isStreaming={isStreaming} initialState={state} />);
 };

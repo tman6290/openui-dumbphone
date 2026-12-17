@@ -255,7 +255,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 // ---------- side panels ----------
-let lastSource = null, lastStreaming = null, reactReady = false;
+let lastSource = null, lastStreaming = null, lastState = "{}", reactReady = false;
 function highlight(src) {
   return esc(src)
     .replace(/("(?:[^"\\]|\\.)*")/g, '<span class="str">$1</span>')
@@ -264,7 +264,7 @@ function highlight(src) {
     .replace(/(@[A-Za-z]+)/g, '<span class="act">$1</span>');
 }
 function pushReact() {
-  if (reactReady) $("react").contentWindow.postMessage({ type: "openui", source: lastSource || "", streaming: !!lastStreaming }, location.origin);
+  if (reactReady) $("react").contentWindow.postMessage({ type: "openui", source: lastSource || "", streaming: !!lastStreaming, state: JSON.parse(lastState) }, location.origin);
 }
 window.addEventListener("message", (e) => { if (e.origin === location.origin && e.data && e.data.type === "openui-ready") { reactReady = true; pushReact(); } });
 async function peek() {
@@ -272,8 +272,11 @@ async function peek() {
   try {
     const r = await (await fetch("/peek?sessionId=" + encodeURIComponent(S.sessionId))).json();
     $("mLive").hidden = !r.streaming;
-    if (r.source === lastSource && r.streaming === lastStreaming) return;
-    lastSource = r.source; lastStreaming = r.streaming;
+    const state = JSON.stringify(r.state || {});
+    if (r.source === lastSource && r.streaming === lastStreaming && state === lastState) return;
+    const sameSource = r.source === lastSource;
+    lastSource = r.source; lastStreaming = r.streaming; lastState = state;
+    if (sameSource) { pushReact(); return; }
     const pre = $("source"); pre.innerHTML = highlight(r.source); pre.scrollTop = r.streaming ? pre.scrollHeight : 0;
     pushReact();
   } catch {}
