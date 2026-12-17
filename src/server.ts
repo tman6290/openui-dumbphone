@@ -108,7 +108,8 @@ export function createApp(cfg: AppConfig = {}) {
   const backupModels = (env.BACKUP_LLM_MODEL || "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash").split(",").map((m) => m.trim()).filter(Boolean);
   const backupEffort = env.BACKUP_LLM_REASONING_EFFORT ?? "";
   const fallbacks = [
-    ...(fallbackModel ? [{ model: fallbackModel }] : []),
+    // Several models, in order: free ones first, then a paid one for when the free pool is spent.
+    ...fallbackModel.split(",").map((m) => m.trim()).filter(Boolean).map((model) => ({ model })),
     ...(backupKey ? backupModels.map((model) => ({ model, baseUrl: backupUrl, apiKey: backupKey, extra: backupEffort ? { reasoning_effort: backupEffort } : {}, firstByteMs: num("BACKUP_FIRST_BYTE_MS", 35_000) })) : []),
   ];
   // A phone call is waiting on the answer, so the model is asked not to deliberate for long.
