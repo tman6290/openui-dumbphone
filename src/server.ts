@@ -94,6 +94,15 @@ export function createApp(cfg: AppConfig = {}) {
   // The strongest free model answers; the fastest free one steps in when it refuses a request.
   const modelName = env.LLM_MODEL || "google/gemini-4-carbon-free";
   const fallbackModel = env.LLM_FALLBACK_MODEL ?? (env.LLM_BASE_URL ? "" : "google/gemini-4-hydrogen-free");
+  // A second provider with its own key, for when the first one's daily allowance is spent.
+  const backupKey = env.BACKUP_LLM_API_KEY || env.GEMINI_API_KEY || "";
+  const backupUrl = env.BACKUP_LLM_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai";
+  const backupModel = env.BACKUP_LLM_MODEL || "gemini-flash-latest";
+  const backupEffort = env.BACKUP_LLM_REASONING_EFFORT ?? "low";
+  const fallbacks = [
+    ...(fallbackModel ? [{ model: fallbackModel }] : []),
+    ...(backupKey ? [{ model: backupModel, baseUrl: backupUrl, apiKey: backupKey, extra: backupEffort ? { reasoning_effort: backupEffort } : {} }] : []),
+  ];
   // A phone call is waiting on the answer, so the model is asked not to deliberate for long.
   const effort = env.LLM_REASONING_EFFORT ?? "minimal";
 
@@ -122,7 +131,7 @@ export function createApp(cfg: AppConfig = {}) {
   const model: Model =
     cfg.model ??
     (apiKey
-      ? openAiCompatible({ baseUrl, apiKey, model: modelName, fallbackModel: fallbackModel || undefined, system: (who) => `${basePrompt}\n\n${agent.briefing(who)}`, extra: effort ? { reasoning_effort: effort } : undefined, tools })
+      ? openAiCompatible({ baseUrl, apiKey, model: modelName, fallbacks, system: (who) => `${basePrompt}\n\n${agent.briefing(who)}`, extra: effort ? { reasoning_effort: effort } : undefined, tools })
       : recorded());
 
   const newSession = (caller: string | null, deadlineMs: number, who?: CallerContext) =>
@@ -280,7 +289,7 @@ export function createApp(cfg: AppConfig = {}) {
   function banner(port: number) {
     log(`Handset simulator  http://localhost:${port}`);
     log(`USSD callback      POST http://localhost:${port}/ussd`);
-    log(apiKey ? `Model              ${modelName} via ${baseUrl}${fallbackModel ? `, then ${fallbackModel}` : ""}` : "Model              recorded answers (set LLM_API_KEY for a live model)");
+    log(apiKey ? `Model              ${modelName} via ${baseUrl}${fallbacks.map((f) => `, then ${f.model}`).join("")}` : "Model              recorded answers (set LLM_API_KEY for a live model)");
     log(sms ? `SMS webhook        POST http://localhost:${port}/sms` : `SMS                ${smsOff}`);
     log(live ? "Live data          Monid (web search and data APIs)" : "Live data          off (set MONID_API_KEY to turn it on)");
     log(`Agent              reminders, scheduled questions and memory (${agent.timeZone})`);

@@ -91,7 +91,7 @@ describe("agent: tools reach the model with the caller attached", () => {
       if (body.messages.at(-1).role === "tool") return sse([{ choices: [{ delta: { content: ANSWER } }] }]);
       return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "schedule", arguments: JSON.stringify({ kind: "note", text: "Take tablets", in_minutes: 20 }) } }] } }] }]);
     });
-    const model = openAiCompatible({ baseUrl: "http://m.test", apiKey: "k", model: "strong", fallbackModel: "fast", system: (who) => agent.briefing(who), tools: agent.tools() });
+    const model = openAiCompatible({ baseUrl: "http://m.test", apiKey: "k", model: "strong", fallbacks: [{ model: "fast" }], system: (who) => agent.briefing(who), tools: agent.tools() });
     await model([{ role: "user", content: "remind me in 20 minutes to take tablets" }], () => {}, new AbortController().signal, undefined, sms);
     expect(seen.map((b) => b.model)).toEqual(["strong", "fast", "fast"]);
     expect(seen[1].tools.map((t: any) => t.function.name)).toContain("schedule");

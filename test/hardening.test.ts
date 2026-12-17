@@ -137,9 +137,13 @@ describe("spending", () => {
       return name === "strong" ? sse([{ error: { message: "You've used today's free-model requests.", code: "429" } }]) : sse([{ choices: [{ delta: { content: ANSWER } }] }]);
     });
     let out = "";
-    await openAiCompatible({ baseUrl: "http://model.test", apiKey: "k", model: "strong", fallbackModel: "fast", system: "" })([{ role: "user", content: "q" }], (d) => { out += d; }, new AbortController().signal);
+    const both = openAiCompatible({ baseUrl: "http://model.test", apiKey: "k", model: "strong", fallbacks: [{ model: "fast", baseUrl: "http://second.test", apiKey: "k2" }], system: "" });
+    await both([{ role: "user", content: "q" }], (d) => { out += d; }, new AbortController().signal);
     expect(models).toEqual(["strong", "fast"]);
     expect(out).toBe(ANSWER);
+    // The provider that refused is left alone for a while: the next answer goes straight to the second.
+    await both([{ role: "user", content: "q2" }], () => {}, new AbortController().signal);
+    expect(models).toEqual(["strong", "fast", "fast"]);
     await expect(openAiCompatible({ baseUrl: "http://model.test", apiKey: "k", model: "strong", system: "" })([{ role: "user", content: "q" }], () => {}, new AbortController().signal)).rejects.toThrow(/free-model/);
   });
 

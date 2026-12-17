@@ -20,8 +20,11 @@ export interface ModelConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
-  /** Used for the rest of an answer when the first choice refuses a request, for example on a spent free quota. */
-  fallbackModel?: string;
+  /**
+   * Tried in order when the choice before it refuses a request, for example on a spent free
+   * quota. Each may name another model, or another provider with its own address and key.
+   */
+  fallbacks?: Backup[];
   /** The system prompt. A function gets the caller, to add the time and what is known about them. */
   system: string | ((who: CallerContext | undefined) => string);
   /** Extra request fields, such as reasoning_effort. */
@@ -29,6 +32,16 @@ export interface ModelConfig {
   tools?: Tool[];
   timeoutMs?: number;
 }
+
+export interface Backup {
+  model: string;
+  baseUrl?: string;
+  apiKey?: string;
+  extra?: Record<string, unknown>;
+}
+
+/** After a refusal, a provider is left alone for this long, so each answer does not wait on it again. */
+const REST_MS = 10 * 60_000;
 
 const MAX_TOOL_ROUNDS = 3;
 /** A model that asks for a pile of lookups gets the first few. Each one costs money and time. */
@@ -43,6 +56,12 @@ export class ModelError extends Error {
 }
 
 export function openAiCompatible(cfg: ModelConfig): Model {
+  const providers: Required<Pick<Backup, "model" | "baseUrl" | "apiKey">>[] & { extra?: Record<string, unknown> }[] = [
+    { model: cfg.model, baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, extra: cfg.extra },
+    ...(cfg.fallbacks ?? []).map((f) => ({ model: f.model, baseUrl: f.baseUrl ?? cfg.baseUrl, apiKey: f.apiKey ?? cfg.apiKey, extra: f.extra ?? cfg.extra })),
+  ];
+  const restingUntil = providers.map(() => 0);
+
   return async (history: ChatMessage[], onText, caller, onTool, who) => {
     const offered = (cfg.tools ?? []).filter((t) => !t.available || t.available(who));
     const tools = offered.length
@@ -50,22 +69,24 @@ export function openAiCompatible(cfg: ModelConfig): Model {
       : undefined;
     const messages: any[] = [{ role: "system", content: typeof cfg.system === "function" ? cfg.system(who) : cfg.system }, ...history];
     let callsLeft = MAX_CALLS_PER_ANSWER;
-    let model = cfg.model;
+    // Start with the first provider that has not just refused. If all have, try the first again.
+    let at = restingUntil.findIndex((t) => t <= Date.now());
+    if (at < 0) at = 0;
     for (let round = 0; ; round++) {
       // The clock covers one round: the model's stream and the lookups it asks for.
       const signal = AbortSignal.any([caller, AbortSignal.timeout(cfg.timeoutMs ?? MODEL_TIMEOUT_MS)]);
-      const ask = (name: string) =>
-        fetch(cfg.baseUrl.replace(/\/$/, "") + "/chat/completions", {
+      const ask = (p: (typeof providers)[number]) =>
+        fetch(p.baseUrl.replace(/\/$/, "") + "/chat/completions", {
           method: "POST",
           signal,
-          headers: { "content-type": "application/json", authorization: `Bearer ${cfg.apiKey}` },
+          headers: { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` },
           // After the last allowed round the model must answer with what it has.
-          body: JSON.stringify({ model: name, stream: true, messages, ...(tools && round < MAX_TOOL_ROUNDS && callsLeft > 0 ? { tools } : {}), ...cfg.extra }),
+          body: JSON.stringify({ model: p.model, stream: true, messages, ...(tools && round < MAX_TOOL_ROUNDS && callsLeft > 0 ? { tools } : {}), ...p.extra }),
         });
       // One round of the model's stream. Some gateways report a refusal (a spent quota, say)
       // inside a 200 response, so an error event counts the same as an error status.
-      const read = async (name: string) => {
-        const res = await ask(name);
+      const read = async (p: (typeof providers)[number]) => {
+        const res = await ask(p);
         if (!res.ok || !res.body) throw new ModelError(`model HTTP ${res.status}`, false);
         const calls: { id: string; name: string; args: string }[] = [];
         let content = "";
@@ -95,15 +116,17 @@ export function openAiCompatible(cfg: ModelConfig): Model {
         }
         return { content, calls };
       };
-      let result: Awaited<ReturnType<typeof read>>;
-      try {
-        result = await read(model);
-      } catch (err) {
-        // The second model takes over only when the first has put nothing on the caller's screen.
-        const clean = err instanceof ModelError && !err.partial;
-        if (!clean || !cfg.fallbackModel || model === cfg.fallbackModel) throw err;
-        model = cfg.fallbackModel;
-        result = await read(model);
+      let result: Awaited<ReturnType<typeof read>> | undefined;
+      while (!result) {
+        try {
+          result = await read(providers[at]);
+        } catch (err) {
+          // The next provider takes over only when this one has put nothing on the caller's screen.
+          const clean = err instanceof ModelError && !err.partial;
+          if (!clean || at + 1 >= providers.length) throw err;
+          restingUntil[at] = Date.now() + REST_MS;
+          at++;
+        }
       }
       const { content, calls } = result;
 
