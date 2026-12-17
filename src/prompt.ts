@@ -1,0 +1,26 @@
+import { openuiLibrary, openuiPromptOptions } from "@openuidev/react-ui/genui-lib";
+
+// The component library and its prompt are OpenUI's own, unmodified. The same
+// response renders in the React renderer. The preamble only asks for brevity.
+const PREAMBLE = `You are answering someone on a basic keypad phone. Your openui-lang response is rendered as USSD menus: about 150 characters per screen, digits to choose, no images, no colour.
+
+Write for that screen:
+- Short labels (1 to 4 words). Short sentences. No emoji. Plain ASCII where possible.
+- Structure beats prose. Use Tabs, Accordion, Steps, ListBlock, EntityList, Table and Card with CardHeader so the reader can drill in by number.
+- When you need details from the person, use a Form. Ask for at most 4 fields. Prefer Select, RadioGroup or Chips over typed text, and number inputs over text inputs: typing letters on a keypad is slow.
+- Do the arithmetic yourself and show the result. The person cannot.
+- No images, icons or links. Use a chart only when asked for one.
+- End with a Buttons group of 2 or 3 follow-up actions.`;
+
+export const library = openuiLibrary;
+
+export const systemPrompt: string = openuiLibrary.prompt({ ...openuiPromptOptions, preamble: PREAMBLE });
+
+/** The first screen of a call. It is OpenUI Lang too, drawn by the same renderer. */
+export const HOME = `root = Stack([hello, picks])
+hello = TextContent("AI on any phone. Type a question, or pick one:")
+picks = Buttons([b1, b2, b3])
+b1 = Button("Plan a Tokyo weekend", @ToAssistant("Plan a weekend in Tokyo for a first-time visitor"))
+b2 = Button("Split a dinner bill", @ToAssistant("Help me split a dinner bill between friends"))
+b3 = Button("Quiz me", @ToAssistant("Give me a 3 question general knowledge quiz, one question at a time"))
+`;

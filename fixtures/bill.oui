@@ -1,0 +1,7 @@
+root = Stack([title, form])
+title = TextContent("Split the bill", "large-heavy")
+form = Form("split", btns, [total, people, tip])
+total = FormControl("Bill total", Input("total", "e.g. 120", "number", {required: true, min: 1}))
+people = FormControl("People", Input("people", "e.g. 4", "number", {required: true, min: 1, max: 50}))
+tip = FormControl("Tip", Select("tip", [SelectItem("0", "No tip"), SelectItem("10", "10%"), SelectItem("15", "15%"), SelectItem("20", "20%")], "Tip", {required: true}))
+btns = Buttons([Button("Split it", @ToAssistant("Split the bill with these numbers")), Button("Cancel")])

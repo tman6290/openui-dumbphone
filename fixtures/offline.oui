@@ -1,0 +1,3 @@
+root = Stack([msg, next])
+msg = Callout("info", "Offline demo", "No model key is set, so only the two recorded answers work. Set LLM_API_KEY to ask anything.")
+next = Buttons([Button("Plan a Tokyo weekend"), Button("Split a dinner bill")])
