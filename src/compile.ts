@@ -325,7 +325,8 @@ export function compileNode(v: unknown, ctx: Ctx): Block[] {
         // A card that is only a header is a heading, not something to open.
         if (!rest.length) return texts([title, ...markdownToLines(sub)]);
         const body = [...texts(markdownToLines(sub)), ...rest];
-        return title ? section(title, body) : body;
+        if (!title) return body;
+        return [{ k: "link", label: title, screen: { title, blocks: body }, card: true }];
       }
       return children(kids, ctx);
     }
@@ -478,6 +479,10 @@ const textLen = (blocks: Block[]) => blocks.reduce((n, b) => n + (b.k === "text"
  */
 export function shape(screen: Screen, budget: number, settle = true): Screen {
   let blocks = screen.blocks.map((b) => (b.k === "link" ? { ...b, screen: shape(b.screen, budget, settle) } : b));
+  // The first card is the answer itself, so it is shown at once, not hidden behind a digit.
+  // This holds while the response is still arriving too: the first card stays the first.
+  const lead = blocks.find((b): b is Extract<Block, { k: "link" }> => b.k === "link" && b.card === true);
+  if (lead) blocks = blocks.flatMap((b) => (b === lead ? [...(lead.label && lead.label !== screen.title ? [text(lead.label)] : []), ...lead.screen.blocks] : [b]));
   // While the response is still arriving, sections keep their own screens so the
   // menu does not rearrange itself between two keypresses.
   if (!settle) return { ...screen, blocks };

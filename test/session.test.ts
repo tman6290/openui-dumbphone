@@ -82,3 +82,33 @@ describe("keypad session", () => {
     expect(seen[0][0].content).toBe("meaning of life");
   });
 });
+
+describe("answer first", () => {
+  const QUADRATIC = `root = Stack([card, btns])
+card = Card([hdr, formula, acc])
+hdr = CardHeader("Quadratic Formula", "Solves ax^2 + bx + c = 0")
+formula = TextContent("x = (-b +/- sqrt(b^2 - 4ac)) / (2a)", "large-heavy")
+acc = Accordion([whenItem, exItem])
+whenItem = AccordionItem("parts", "Parts", [TextContent("a, b, c are known numbers. a cannot be 0. The part under the root tells you how many answers there are.")])
+exItem = AccordionItem("ex", "Example", [TextContent("x^2 - 5x + 6 = 0 gives x = 2 or x = 3. Check: 4 - 10 + 6 = 0 and 9 - 15 + 6 = 0, so both fit.")])
+btns = Buttons([Button("Solve equation", @ToAssistant("Solve a quadratic equation for me")), Button("Discriminant", @ToAssistant("Explain the discriminant"))])
+`;
+  it("shows a card's content on the first screen, with options after it", async () => {
+    const s = make([QUADRATIC]);
+    const o = await play(s, [null, "quadratic formula", "1", "0"]);
+    console.log(o.join("\n-----\n"));
+    expect(o[1]).toContain("Quadratic Formula\nSolves ax^2 + bx + c = 0\nx = (-b +/- sqrt(b^2 - 4ac)) / (2a)");
+    expect(o[1]).toContain("1.Parts");
+    expect(o[1]).not.toContain("1.Quadratic Formula");
+    expect(o[2]).toContain("a cannot be 0");
+    expect(o[3]).toContain("x = (-b");
+  });
+
+  it("opens the first card, and a lone second card after it", async () => {
+    const s = make([`root = Stack([a, b])\na = Card([CardHeader("Saved"), TextContent("Your reminder is set for 7:00.")])\nb = Card([CardHeader("More"), Accordion([AccordionItem("x", "Details", [TextContent("One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one.")]), AccordionItem("y", "Other", [TextContent("Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega.")])])])\n`]);
+    const o = await play(s, [null, "remind me"]);
+    console.log(o[1]);
+    expect(o[1]).toContain("Saved\nYour reminder is set for 7:00.");
+    expect(o[1]).toContain("More\n1.Details\n2.Other");
+  });
+});

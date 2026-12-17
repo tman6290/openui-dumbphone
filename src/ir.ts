@@ -45,7 +45,7 @@ export interface FormSpec {
 
 export type Block =
   | { k: "text"; text: string }
-  | { k: "link"; label: string; screen: Screen }
+  | { k: "link"; label: string; screen: Screen; /** A Card. The first one on a screen is shown in place: it is the answer. */ card?: boolean }
   | { k: "action"; label: string; action?: unknown; formName?: string }
   | { k: "form"; label: string; form: FormSpec };
 
