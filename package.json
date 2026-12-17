@@ -1,5 +1,5 @@
 {
-  "name": "openui-dumbphone",
+  "name": "revive-dumbphone",
   "version": "0.1.0",
   "description": "Revive: AI on a dumb phone. Built with OpenUI: generative UI rendered as USSD menus and texts, no app and no internet.",
   "scripts": {

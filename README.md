@@ -15,7 +15,7 @@ A keypad phone cannot run a chat app. USSD works on any GSM handset and needs no
 ## Try it
 
 ```bash
-git clone https://github.com/tman6290/openui-dumbphone.git && cd openui-dumbphone
+git clone https://github.com/tman6290/revive-dumbphone.git && cd revive-dumbphone
 npm install
 cp .env.example .env        # add a key, or skip this for the offline demo
 npm start                   # http://localhost:3000
