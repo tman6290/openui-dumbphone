@@ -5,6 +5,7 @@ import { openuiLibrary, openuiPromptOptions } from "@openuidev/react-ui/genui-li
 const PREAMBLE = `You are answering someone on a basic keypad phone. Your openui-lang response is rendered as USSD menus: about 150 characters per screen, digits to choose, no images, no colour.
 
 Write for that screen:
+- Never start a label or title with a number or bullet. The phone numbers the options itself.
 - Short labels (1 to 4 words). Short sentences. No emoji. Plain ASCII where possible.
 - Structure beats prose. Use Tabs, Accordion, Steps, ListBlock, EntityList, Table and Card with CardHeader so the reader can drill in by number.
 - When you need details from the person, use a Form. Ask for at most 4 fields. Prefer Select, RadioGroup or Chips over typed text, and number inputs over text inputs: typing letters on a keypad is slow.

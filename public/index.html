@@ -93,6 +93,7 @@ body.tx .bars i { animation: bar .8s steps(2) infinite; } .bars i:nth-child(2) {
 .entry .count { display: none; font-size: .78em; flex: none; }
 .entry.writing .typed .cursor { display: none; } .entry.writing .count { display: block; }
 .view .compose { display: block; }
+.view .smsHead { border-bottom: 1.5px solid var(--pixel); margin-bottom: .15em; }
 .cursor { display: inline-block; width: .5em; height: .82em; background: var(--pixel); vertical-align: -.08em; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 .soft { flex: none; display: flex; justify-content: space-between; font-size: .86em; height: 1em; }
@@ -257,12 +258,25 @@ const TAPS = { 1: ".,?!1", 2: "abc2", 3: "def3", 4: "ghi4", 5: "jkl5", 6: "mno6"
 $("keys").innerHTML = KEYS.map(([k, sub]) => `<button class="key" data-k="${k}" aria-label="${k}"><b>${k}</b><small>${sub}</small></button>`).join("");
 
 const MAX_TYPED = 160; // one screen, and the most the server reads
-const S = { mode: "idle", dial: "", sessionId: "", replies: [], body: "", input: "", abc: false, trips: 0, tap: null, painted: "" };
+const S = { sms: null, smsQueue: [], mode: "idle", dial: "", sessionId: "", replies: [], body: "", input: "", abc: false, trips: 0, tap: null, painted: "" };
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const pulse = (cls, ms) => { document.body.classList.add(cls); setTimeout(() => document.body.classList.remove(cls), ms); };
 
+// This handset's stand-in for a phone number. It keeps memory and reminders tied to one phone.
+const PHONE = (() => {
+  const make = () => "sim-" + (crypto.randomUUID ? crypto.randomUUID() : [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join(""));
+  try { let id = localStorage.getItem("handset"); if (!id) localStorage.setItem("handset", (id = make())); return id; } catch { return make(); }
+})();
+
 function draw() {
   const view = $("view"), inCall = S.mode === "ussd" || S.mode === "ended";
+  // A text that arrived takes over the screen until a key is pressed, as on a real handset.
+  if (S.sms) {
+    view.className = "view";
+    view.innerHTML = `<span class="ln smsHead">New message</span>` + S.sms.split("\n").map((l, i) => `<span class="ln" style="--i:${i + 1}">${esc(l)}</span>`).join("");
+    $("entry").hidden = true; $("softL").textContent = ""; $("softR").textContent = "OK"; S.painted = "";
+    return;
+  }
   view.className = "view" + (inCall ? "" : " center");
   $("entry").hidden = S.mode !== "ussd";
   $("dial").hidden = S.mode !== "idle"; $("legend").hidden = S.mode === "idle";
@@ -295,7 +309,7 @@ async function request() {
     // A carrier would hand the caller a holding screen after a few seconds. Nothing forces
     // that here, so the simulator keeps asking until the answer is ready.
     for (let tries = 0; tries < 6; tries++) {
-      const body = new URLSearchParams({ sessionId: S.sessionId, serviceCode: S.dial || "*384#", phoneNumber: "+15550100", networkCode: "99999", text: S.replies.join("*"), simulator: "1", waitMs: "40000" });
+      const body = new URLSearchParams({ sessionId: S.sessionId, serviceCode: S.dial || "*384#", phoneNumber: PHONE, networkCode: "99999", text: S.replies.join("*"), simulator: "1", waitMs: "40000" });
       text = await (await fetch("/ussd", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body })).text();
       if (S.mode !== "wait") return; // hung up meanwhile
       if (!/^CON Still (writing|looking it up)\./.test(text)) break;
@@ -312,6 +326,7 @@ async function request() {
 
 function commitTap() { if (S.tap) { clearTimeout(S.tap.timer); S.tap = null; } }
 function press(k) {
+  if (S.sms) { S.sms = S.smsQueue.shift() || null; draw(); return; }
   if (k === "end") { commitTap(); Object.assign(S, { mode: "idle", dial: "", input: "", replies: [], sessionId: "", abc: false }); draw(); return; }
   if (S.mode === "wait") return;
   if (S.mode === "ended") { press("end"); return; }
@@ -352,6 +367,7 @@ $("dial").onclick = async () => {
 
 window.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (S.sms) { e.preventDefault(); press("ok"); return; }
   const typing = S.mode === "ussd";
   if (e.key === "Enter") { e.preventDefault(); if (S.mode === "idle" && !S.dial) { $("dial").onclick(); return; } flash("call"); press("call"); return; }
   if (e.key === "Backspace") { e.preventDefault(); flash("clear"); press("clear"); return; }
@@ -412,6 +428,14 @@ async function peek() {
   } catch {}
 }
 setInterval(peek, 200);
+// Reminders and scheduled answers reach this handset the way a text would.
+setInterval(async () => {
+  try {
+    const r = await (await fetch("/inbox?phone=" + encodeURIComponent(PHONE))).json();
+    for (const t of r.texts || []) S.smsQueue.push(t.text);
+    if (!S.sms && S.smsQueue.length && S.mode !== "wait") { S.sms = S.smsQueue.shift(); pulse("rx", 750); draw(); }
+  } catch {}
+}, 2000);
 setInterval(() => { if (S.mode === "idle" && !S.dial) draw(); }, 20000);
 draw();
 </script>

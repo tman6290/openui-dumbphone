@@ -15,7 +15,16 @@ export interface ChatMessage {
 }
 
 /** Streams one assistant reply. Call onText with each new piece of OpenUI Lang. */
-export type Model = (messages: ChatMessage[], onText: (delta: string) => void, signal: AbortSignal, onTool?: (event: ToolEvent) => void) => Promise<void>;
+export type Model = (messages: ChatMessage[], onText: (delta: string) => void, signal: AbortSignal, onTool?: (event: ToolEvent) => void, who?: CallerContext) => Promise<void>;
+
+/** Who is on the line. Tools that act for a caller (reminders, memory) need to know. */
+export interface CallerContext {
+  /** Stable key for this person: their phone number, or the simulator's handset id. */
+  user: string | null;
+  /** Where a later text goes. */
+  address: string | null;
+  channel: "sms" | "simulator" | "ussd";
+}
 
 /** One live data lookup the model made while answering. The same object is updated when it ends. */
 export interface ToolEvent {
@@ -36,6 +45,7 @@ export interface SessionConfig {
   deadlineMs?: number;
   /** Asked before each model call. A string refuses the question and is shown to the caller. */
   gate?: () => string | null;
+  who?: CallerContext;
 }
 
 /** One screen holds 160 characters, so nothing a caller types needs to be longer. */
@@ -155,7 +165,7 @@ export class Session {
         this.src = stripFence(buffer);
       }, abort.signal, (event) => {
         if (!abort.signal.aborted && !tools.includes(event)) tools.push(event);
-      });
+      }, this.cfg.who);
     };
     run()
       // One retry covers a dropped connection or a stalled stream.
@@ -165,12 +175,14 @@ export class Session {
         this.streaming = false;
         this.history.push({ role: "assistant", content: this.src });
       })
-      .catch(() => {
+      .catch((err) => {
         if (abort.signal.aborted) return;
+        console.error("model:", String(err?.message ?? err).slice(0, 300));
         // Leave something to press: the same question again, or back.
         this.streaming = false;
         this.failed = "no answer";
-        this.src = `root = Stack([msg, again])\nmsg = TextContent("No answer came back. The AI service may be busy.")\nagain = Buttons([Button("Try again", @ToAssistant(${JSON.stringify(message)}))])\n`;
+        const why = /quota|free-model|credit|429/i.test(String(err?.message)) ? "The AI has used up its allowance for today." : "The AI service may be busy.";
+        this.src = `root = Stack([msg, again])\nmsg = TextContent("No answer came back. ${why}")\nagain = Buttons([Button("Try again", @ToAssistant(${JSON.stringify(message)}))])\n`;
       });
   }
 
@@ -427,6 +439,15 @@ export class Session {
       else await this.onScreenInput(root, top, text);
     }
     return this.draw(started);
+  }
+
+  /** Ask a question from outside a keypress (a scheduled one) and return the first screen. */
+  async question(text: string, waitMs = this.deadlineMs): Promise<string> {
+    this.lastSeen = Date.now();
+    this.waitMs = waitMs;
+    this.notice = "";
+    this.ask(text.slice(0, MAX_INPUT * 2));
+    return this.draw(Date.now());
   }
 
   private pagesNow(): { pages: Page<Ref>[]; frame: Frame; numberEntry: boolean } {

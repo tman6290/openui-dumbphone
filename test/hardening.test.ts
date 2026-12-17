@@ -129,6 +129,20 @@ describe("spending", () => {
     expect(out).toBe(ANSWER);
   });
 
+  it("treats an error event inside a 200 stream as a failure, and tries the second model", async () => {
+    const models: string[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: any) => {
+      const name = JSON.parse(init.body).model;
+      models.push(name);
+      return name === "strong" ? sse([{ error: { message: "You've used today's free-model requests.", code: "429" } }]) : sse([{ choices: [{ delta: { content: ANSWER } }] }]);
+    });
+    let out = "";
+    await openAiCompatible({ baseUrl: "http://model.test", apiKey: "k", model: "strong", fallbackModel: "fast", system: "" })([{ role: "user", content: "q" }], (d) => { out += d; }, new AbortController().signal);
+    expect(models).toEqual(["strong", "fast"]);
+    expect(out).toBe(ANSWER);
+    await expect(openAiCompatible({ baseUrl: "http://model.test", apiKey: "k", model: "strong", system: "" })([{ role: "user", content: "q" }], () => {}, new AbortController().signal)).rejects.toThrow(/free-model/);
+  });
+
   it("cuts off a model stream that stalls", async () => {
     vi.stubGlobal("fetch", (_url: string, init: any) => new Promise((_res, rej) => init.signal.addEventListener("abort", () => rej(init.signal.reason))));
     const model = openAiCompatible({ baseUrl: "http://model.test", apiKey: "k", model: "m", system: "", timeoutMs: 80 });

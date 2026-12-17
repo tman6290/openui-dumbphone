@@ -4,11 +4,11 @@
 // One screen is one 160-character SMS, so the renderer needs no changes.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { gsmLength } from "./gsm.js";
+import { gsmLength, toGsm7 } from "./gsm.js";
 import type { Session } from "./session.js";
 
 export interface SmsConfig {
-  newSession: (from: string) => Session;
+  newSession: (key: string, from: string) => Session;
   /** Delivers one text. The default posts to the SMS Gateway for Android cloud API. */
   send: (to: string, text: string) => Promise<void>;
   /** Only these numbers get answers. Empty means anyone who texts the SIM. */
@@ -59,7 +59,7 @@ export function smsGateway(cfg: SmsConfig) {
     const fresh = !chat;
     if (!chat) {
       if (chats.size >= (cfg.maxChats ?? 500)) return cfg.send(from, "Busy. Try again later.").catch((err) => console.error("sms", err));
-      chats.set(key, (chat = { session: cfg.newSession(key), queue: Promise.resolve() }));
+      chats.set(key, (chat = { session: cfg.newSession(key, from), queue: Promise.resolve() }));
     }
     const c = chat;
     c.queue = c.queue
@@ -81,6 +81,24 @@ export function smsGateway(cfg: SmsConfig) {
     return c.queue;
   }
 
+  /**
+   * A text the caller did not just ask for: a reminder, or a scheduled question's answer.
+   * A question runs in the caller's own conversation, so a digit they reply with picks from it.
+   */
+  function push(to: string, item: { note: string } | { question: string; heading?: string }): Promise<void> {
+    if ("note" in item) return cfg.send(to, toGsm7(item.note).slice(0, 160)).catch((err) => console.error("sms", err));
+    const key = digits(to).slice(-10);
+    let chat = chats.get(key);
+    if (!chat) chats.set(key, (chat = { session: cfg.newSession(key, to), queue: Promise.resolve() }));
+    const c = chat;
+    c.queue = c.queue
+      .then(async () => {
+        await cfg.send(to, await c.session.question(item.question));
+      })
+      .catch((err) => console.error("sms", err));
+    return c.queue;
+  }
+
   /** Handles the webhook body. Returns the HTTP status; the reply itself goes out as a text. */
   function webhook(raw: string, headers: Record<string, string | string[] | undefined>): number {
     if (!verify(raw, headers)) return 401;
@@ -97,7 +115,7 @@ export function smsGateway(cfg: SmsConfig) {
     return 200;
   }
 
-  return { webhook, receive };
+  return { webhook, receive, push };
 }
 
 /** Sends through the SMS Gateway for Android cloud server, with the login shown on the app's Home tab. */

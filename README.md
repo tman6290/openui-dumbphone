@@ -99,6 +99,21 @@ The server knows no weather or currency API. Ask for the weather in Lisbon and t
 
 `MONID_MAX_USD` (default `0.06`) hides sources that cost more per call, and `run_data` only accepts sources that `find_data` offered. Code: `src/monid.ts`.
 
+## An agent, on a phone with no apps
+
+A keypad phone cannot run anything in the background, so the server keeps the clock and the memory, and a text carries the result (`src/agent.ts`).
+
+| Say | Happens |
+| --- | --- |
+| `remind me in 20 minutes to take my tablets` | The phone gets a text 20 minutes later |
+| `text me the weather every morning at 7` | At 7 the model looks it up and texts a fresh menu, daily for 14 days |
+| `remember I live in Lisbon` | Later answers use it, on this call and the next |
+| `what have I scheduled` / `cancel item 2` | Lists or cancels |
+
+The model reaches these through five tools: `schedule`, `list_scheduled`, `cancel_scheduled`, `remember`, `forget_all`. Each one acts for the caller on the line and nobody else: a reminder goes to the number that asked. Scheduling needs a line that can receive a text, so it is offered over SMS and in the simulator, and left out on a carrier USSD call. A scheduled answer lands in the caller's own conversation, so replying with a digit opens that menu item.
+
+Set `LOCAL_TZ` (such as `Europe/Lisbon`) so "at 7" means 7 where the callers live. Jobs and memory live in `data/agent.json`. One caller may hold 5 scheduled items.
+
 ## On a real network
 
 `POST /ussd` accepts the Africa's Talking callback (`sessionId`, `phoneNumber`, `serviceCode`, `text`) and answers `CON ...`. To put it behind their gateway:

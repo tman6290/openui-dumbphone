@@ -5,11 +5,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { AGENT_NOTE, Agent, type Job } from "./agent.js";
 import { BUSY, Limits } from "./limits.js";
 import { openAiCompatible, recorded, type Tool } from "./llm.js";
 import { LIVE_DATA_NOTE, monidTools } from "./monid.js";
 import { HOME, HOME_LIVE, library, systemPrompt } from "./prompt.js";
-import { Session, type Model } from "./session.js";
+import { Session, type CallerContext, type Model } from "./session.js";
 import { smsGateSender, smsGateway } from "./sms.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
@@ -74,6 +75,8 @@ export interface AppConfig {
   /** Replaces the SMS sender. Tests collect the texts. */
   sendSms?: (to: string, text: string) => Promise<void>;
   log?: (line: string) => void;
+  /** The clock the scheduler reads. Tests move it forward. */
+  now?: () => number;
 }
 
 /** Builds the request handler from settings. Nothing listens until the caller starts a server. */
@@ -88,7 +91,9 @@ export function createApp(cfg: AppConfig = {}) {
   // Any OpenAI-compatible endpoint works through LLM_BASE_URL + LLM_API_KEY + LLM_MODEL.
   const apiKey = env.LLM_API_KEY || env.THESYS_API_KEY || "";
   const baseUrl = env.LLM_BASE_URL || "https://api.thesys.dev/v1";
-  const modelName = env.LLM_MODEL || "google/gemini-4-hydrogen-free";
+  // The strongest free model answers; the fastest free one steps in when it refuses a request.
+  const modelName = env.LLM_MODEL || "google/gemini-4-carbon-free";
+  const fallbackModel = env.LLM_FALLBACK_MODEL ?? (env.LLM_BASE_URL ? "" : "google/gemini-4-hydrogen-free");
   // A phone call is waiting on the answer, so the model is asked not to deliberate for long.
   const effort = env.LLM_REASONING_EFFORT ?? "minimal";
 
@@ -102,22 +107,26 @@ export function createApp(cfg: AppConfig = {}) {
   // With a Monid key the model can look up live data (web search and any data API Monid lists).
   const monidKey = env.MONID_API_KEY || "";
   const live = Boolean((apiKey || cfg.model) && monidKey);
-  const tools: Tool[] | undefined = live
+  const lookups: Tool[] = live
     ? monidTools({ apiKey: monidKey, maxUsdPerCall: num("MONID_MAX_USD", 0.06) }).map((t) => ({
         ...t,
         // Every lookup costs money, so each one draws on the day's budget.
         run: (args, signal) => (limits.lookup() ? t.run(args, signal) : Promise.resolve("Lookups are used up for today. Answer from what you know and say it may be out of date.")),
       }))
-    : undefined;
+    : [];
+  // Reminders, scheduled questions and memory. Kept in a file so a restart loses nothing.
+  const agent = new Agent({ file: env.DATA_DIR ? join(env.DATA_DIR, "agent.json") : cfg.env ? undefined : "data/agent.json", timeZone: env.LOCAL_TZ, now: cfg.now });
+  const tools = [...lookups, ...agent.tools()];
   const home = live ? HOME_LIVE : HOME;
+  const basePrompt = systemPrompt + (live ? "\n" + LIVE_DATA_NOTE : "") + "\n" + AGENT_NOTE;
   const model: Model =
     cfg.model ??
     (apiKey
-      ? openAiCompatible({ baseUrl, apiKey, model: modelName, system: live ? systemPrompt + "\n" + LIVE_DATA_NOTE : systemPrompt, extra: effort ? { reasoning_effort: effort } : undefined, tools })
+      ? openAiCompatible({ baseUrl, apiKey, model: modelName, fallbackModel: fallbackModel || undefined, system: (who) => `${basePrompt}\n\n${agent.briefing(who)}`, extra: effort ? { reasoning_effort: effort } : undefined, tools })
       : recorded());
 
-  const newSession = (caller: string | null, deadlineMs: number) =>
-    new Session({ library, model, home, limit: LIMIT, deadlineMs, gate: () => limits.question(caller) });
+  const newSession = (caller: string | null, deadlineMs: number, who?: CallerContext) =>
+    new Session({ library, model, home, limit: LIMIT, deadlineMs, gate: () => limits.question(caller), who });
 
   // ----- SMS: the same menus through an Android phone running SMS Gateway for Android -----
   const smsUser = env.SMS_GATE_USER || "", smsPass = env.SMS_GATE_PASS || "";
@@ -133,7 +142,7 @@ export function createApp(cfg: AppConfig = {}) {
     else
       sms = smsGateway({
         // Nothing times out on SMS, so each text waits for a full first screen.
-        newSession: (from) => newSession("sms:" + from, num("SMS_DEADLINE_MS", 90_000)),
+        newSession: (key, from) => newSession("sms:" + key, num("SMS_DEADLINE_MS", 90_000), { user: "sms:" + key, address: from, channel: "sms" }),
         send: cfg.sendSms ?? smsGateSender(smsUser, smsPass, env.SMS_GATE_URL || undefined),
         allow: smsAllow,
         signingKey: smsKey || undefined,
@@ -166,7 +175,11 @@ export function createApp(cfg: AppConfig = {}) {
       // Calls that never asked anything give up their place first, so idle dials cannot fill the server.
       if (calls.size >= MAX_SESSIONS) for (const [key, c] of calls) if (c.session.atHome) { calls.delete(key); if (calls.size < MAX_SESSIONS) break; }
       if (calls.size >= MAX_SESSIONS) return `END ${BUSY}`;
-      call = { session: newSession(caller, DEADLINE), seen: "", simulator: params.get("simulator") === "1" };
+      const simulator = params.get("simulator") === "1";
+      const phone = (params.get("phoneNumber") ?? "").slice(0, 60);
+      // The simulator's handset id stands in for a phone number, so memory and reminders work there too.
+      const who: CallerContext = simulator ? { user: phone ? "sim:" + phone : null, address: phone || null, channel: "simulator" } : { user: phone ? "tel:" + phone : null, address: null, channel: "ussd" };
+      call = { session: newSession(caller, DEADLINE, who), seen: "", simulator };
       calls.set(id, call);
       // Dialling *code*1# arrives as a first request that already carries input.
       input = text || null;
@@ -177,6 +190,28 @@ export function createApp(cfg: AppConfig = {}) {
     const patience = call.simulator ? Math.min(Number(params.get("waitMs")) || DEADLINE, 60_000) : DEADLINE;
     return `CON ${await call.session.handle(input, patience)}`;
   }
+
+  // ----- texts the server sends on its own clock -----
+  /** Texts waiting for a simulator handset, by handset id. A real phone gets an SMS instead. */
+  const inbox = new Map<string, { id: number; text: string }[]>();
+  const toInbox = (job: Job, text: string) => {
+    const list = inbox.get(job.address) ?? [];
+    list.push({ id: job.id * 1000 + job.runsLeft, text });
+    inbox.set(job.address, list.slice(-5));
+  };
+  function deliver(job: Job) {
+    const who: CallerContext = { user: job.user, address: job.address, channel: job.channel };
+    if (job.channel === "sms") {
+      if (!sms) return;
+      // A scheduled question spends a model answer, so it passes the same limits as a typed one.
+      if (job.kind === "note") void sms.push(job.address, { note: `Reminder: ${job.text}` });
+      else void sms.push(job.address, { question: job.text });
+      return;
+    }
+    if (job.kind === "note") { toInbox(job, `Reminder: ${job.text}`); return; }
+    void newSession(job.user, 60_000, who).question(job.text, 60_000).then((screen) => toInbox(job, screen)).catch((err) => console.error("agent", err));
+  }
+  agent.start(deliver, num("AGENT_TICK_MS", 5000));
 
   // With PUBLIC_PATHS set, a request that came through a proxy or tunnel reaches those
   // paths only. "PUBLIC_PATHS=/sms" opens the SMS webhook and keeps the rest on this machine.
@@ -221,6 +256,14 @@ export function createApp(cfg: AppConfig = {}) {
         );
         return;
       }
+      // Texts that arrived for a simulator handset. The handset id is its only key.
+      if (req.method === "GET" && path === "/inbox") {
+        const phone = url.searchParams.get("phone") ?? "";
+        const texts = inbox.get(phone) ?? [];
+        inbox.delete(phone);
+        res.writeHead(200, { ...HEADERS, "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ texts }));
+        return;
+      }
       if ((req.method === "GET" || req.method === "HEAD") && path === "/health") { res.writeHead(200, HEADERS).end(req.method === "HEAD" ? undefined : "ok"); return; }
       if (req.method === "GET" || req.method === "HEAD") { serveStatic(path, res, req.method === "HEAD"); return; }
       res.writeHead(405, HEADERS).end();
@@ -237,13 +280,14 @@ export function createApp(cfg: AppConfig = {}) {
   function banner(port: number) {
     log(`Handset simulator  http://localhost:${port}`);
     log(`USSD callback      POST http://localhost:${port}/ussd`);
-    log(apiKey ? `Model              ${modelName} via ${baseUrl}` : "Model              recorded answers (set LLM_API_KEY for a live model)");
+    log(apiKey ? `Model              ${modelName} via ${baseUrl}${fallbackModel ? `, then ${fallbackModel}` : ""}` : "Model              recorded answers (set LLM_API_KEY for a live model)");
     log(sms ? `SMS webhook        POST http://localhost:${port}/sms` : `SMS                ${smsOff}`);
     log(live ? "Live data          Monid (web search and data APIs)" : "Live data          off (set MONID_API_KEY to turn it on)");
+    log(`Agent              reminders, scheduled questions and memory (${agent.timeZone})`);
     if (publicPaths.length) log(`Public paths       ${publicPaths.join(", ")}`);
   }
 
-  return { handler, banner, smsOn: Boolean(sms), close: () => clearInterval(sweep) };
+  return { handler, banner, smsOn: Boolean(sms), agent, sms, close: () => { clearInterval(sweep); agent.stop(); } };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

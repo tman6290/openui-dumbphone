@@ -5,3 +5,4 @@ node_modules
 public/vendor
 *.mp4
 *.webm
+data
