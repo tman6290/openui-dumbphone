@@ -3,6 +3,7 @@ const [,, out, ...keys] = process.argv;
 const b = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"], headless: true });
 const p = await b.newPage();
 await p.setViewport({ width: 1600, height: 900 });
+if (process.env.SHOT_DARK) await p.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
 p.on("pageerror", (e) => console.log("PAGEERROR", e.message));
 p.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE", m.text()); });
 await p.goto(process.env.SHOT_URL ?? "http://localhost:3111/", { waitUntil: "networkidle0" });

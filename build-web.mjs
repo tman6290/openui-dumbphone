@@ -15,4 +15,6 @@ await build({
   logLevel: "warning",
 });
 copyFileSync("node_modules/@fontsource/vt323/files/vt323-latin-400-normal.woff2", "public/vendor/vt323.woff2");
+copyFileSync("node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2", "public/vendor/geist.woff2");
+copyFileSync("node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2", "public/vendor/geist-mono.woff2");
 console.log("built public/vendor");

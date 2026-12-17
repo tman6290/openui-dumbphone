@@ -5,22 +5,31 @@
 <title>OpenUI React renderer</title>
 <link rel="stylesheet" href="/vendor/openui-react.css">
 <style>
-  html, body { margin: 0; background: #fbfaf8; }
-  body { padding: 20px 22px 40px; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-  #root { max-width: 720px; margin: 0 auto; pointer-events: none; }
+  @font-face { font-family: "Geist"; src: url("/vendor/geist.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  :root { color-scheme: light; }
+  html, body { margin: 0; background: #f7f5f1; color: #1a1815; }
+  body { padding: 22px 24px 40px; font-family: "Geist", ui-sans-serif, system-ui, sans-serif; }
+  ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: #d9d4cb; border-radius: 8px; }
+  #root { max-width: 680px; margin: 0 auto; pointer-events: none; transition: opacity .5s cubic-bezier(.32,.72,0,1), transform .5s cubic-bezier(.32,.72,0,1); }
+  #root.swap { opacity: 0; transform: translateY(10px); }
   #empty { color: #9a948a; font-size: 14px; text-align: center; margin-top: 30vh; }
 </style>
 </head>
 <body>
 <div id="root"></div>
-<div id="empty">Waiting for a response</div>
+<div id="empty">The browser version shows up here</div>
 <script src="/vendor/openui-react.js"></script>
 <script>
+  let last = "";
   const render = window.mountOpenUI(document.getElementById("root"));
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || !e.data || e.data.type !== "openui") return;
     document.getElementById("empty").style.display = e.data.source ? "none" : "block";
     render(e.data.source, e.data.streaming, e.data.state);
+    // A new answer fades up instead of popping in.
+    const fresh = !e.data.source || (e.data.source.length < last.length);
+    last = e.data.source || "";
+    if (fresh) { const r = document.getElementById("root"); r.classList.add("swap"); requestAnimationFrame(() => requestAnimationFrame(() => r.classList.remove("swap"))); }
   });
   parent.postMessage({ type: "openui-ready" }, location.origin);
 </script>

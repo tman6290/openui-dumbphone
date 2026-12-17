@@ -7,209 +7,276 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect x=%274%27 y=%271%27 width=%278%27 height=%2714%27 rx=%272%27 fill=%27%2327303b%27/%3E%3Crect x=%275%27 y=%273%27 width=%276%27 height=%275%27 fill=%27%23b9c9a3%27/%3E%3C/svg%3E">
 <style>
 @font-face { font-family: "LCD"; src: url("/vendor/vt323.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "Geist"; src: url("/vendor/geist.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("/vendor/geist-mono.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 :root {
-  --bg: #12100e; --panel: #1b1815; --line: #2e2924; --ink: #ece5d8; --dim: #8f877a;
-  --amber: #f2a93b; --lcd: #b9c9a3; --lcd-dark: #a6b890; --pixel: #1c2616; --body: #27303b;
+  --bg: #0a0908; --ink: #f1ebe0; --dim: #8d867b; --faint: #5d574f;
+  --hair: rgba(255,244,225,.09); --shell: rgba(255,244,225,.035); --core: #131110;
+  --amber: #f0a63a; --lcd: #b9c9a3; --lcd-dark: #a5b78f; --pixel: #1c2616; --glow: 185,201,163;
+  --ease: cubic-bezier(.32,.72,0,1);
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
-  background: radial-gradient(1200px 700px at 22% 40%, #1f1a15 0%, var(--bg) 60%);
-  color: var(--ink); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  display: grid; grid-template-columns: minmax(380px, 30vw) 1fr; gap: 28px; padding: 28px 32px; overflow: hidden;
+  background: var(--bg); color: var(--ink); overflow: hidden;
+  font-family: "Geist", ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  display: grid; grid-template-rows: auto minmax(0, 1fr); padding: 22px 34px 30px; gap: 14px;
 }
-body.solo { grid-template-columns: 1fr; }
-body.solo .side { display: none; }
+/* slow ambient light behind the handset, and film grain over everything */
+.ambient { position: fixed; inset: -20%; pointer-events: none; z-index: 0;
+  background: radial-gradient(38% 42% at 24% 52%, rgba(var(--glow), .13), transparent 70%), radial-gradient(30% 36% at 78% 18%, rgba(240,166,58,.07), transparent 70%);
+  animation: drift 26s var(--ease) infinite alternate; }
+@keyframes drift { to { transform: translate3d(3%, -2%, 0) scale(1.06); } }
+.grain { position: fixed; inset: 0; pointer-events: none; z-index: 5; opacity: .05; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+body > * { position: relative; z-index: 1; }
+
+/* ---------- top bar ---------- */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.mark { display: flex; align-items: center; gap: 11px; font-weight: 560; font-size: 15px; letter-spacing: -.01em; }
+.mark i { width: 9px; height: 9px; border-radius: 2px; background: var(--lcd); box-shadow: 0 0 14px rgba(var(--glow), .8); }
+.mark span { color: var(--dim); font-weight: 420; }
+.pills { display: flex; gap: 8px; }
+.pill { all: unset; cursor: pointer; font-size: 12.5px; color: var(--dim); padding: 7px 13px; border-radius: 99px; background: var(--shell); box-shadow: inset 0 0 0 1px var(--hair);
+  transition: color .5s var(--ease), background .5s var(--ease), transform .3s var(--ease); }
+.pill:hover { color: var(--ink); background: rgba(255,244,225,.07); } .pill:active { transform: scale(.97); }
+.pill:focus-visible, .cta:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+
+/* ---------- stage ---------- */
+.stage { display: grid; grid-template-columns: minmax(360px, 31vw) 64px minmax(0, 1fr); min-height: 0; align-items: stretch; }
+body.solo .stage { grid-template-columns: 1fr; } body.solo .wire, body.solo .right { display: none; }
+.left { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; gap: 18px; }
+.rise { opacity: 0; transform: translateY(26px); filter: blur(8px); animation: rise 1s var(--ease) forwards; animation-delay: var(--d, 0s); }
+@keyframes rise { to { opacity: 1; transform: none; filter: none; } }
 
 /* ---------- handset ---------- */
-.stage { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; }
+.phonewrap { position: relative; flex: none; }
+.rings { position: absolute; left: 50%; top: 6%; width: 0; height: 0; pointer-events: none; }
+.rings i { position: absolute; left: -90px; top: -90px; width: 180px; height: 180px; border-radius: 50%; border: 1.5px solid rgba(var(--glow), .55); opacity: 0; transform: scale(.2); }
+body.tx .rings i { animation: ring 1.5s var(--ease) infinite; } .rings i:nth-child(2) { animation-delay: .35s !important; } .rings i:nth-child(3) { animation-delay: .7s !important; }
+@keyframes ring { 0% { opacity: .9; transform: scale(.2); } 100% { opacity: 0; transform: scale(1.5); } }
 .phone {
-  --u: min(1.12px, calc((100vh - 110px) / 780));
-  width: calc(340 * var(--u)); height: calc(760 * var(--u)); flex: none; position: relative;
+  --u: min(1.1px, calc((100vh - 190px) / 760));
+  width: calc(340 * var(--u)); height: calc(760 * var(--u)); position: relative; font-size: calc(16 * var(--u));
   border-radius: calc(54 * var(--u)) calc(54 * var(--u)) calc(74 * var(--u)) calc(74 * var(--u));
-  background: linear-gradient(160deg, #3a4654 0%, var(--body) 38%, #1a2028 100%);
-  box-shadow: inset 0 2px 1px rgba(255,255,255,.22), inset 0 -10px 24px rgba(0,0,0,.55), 0 40px 70px -20px rgba(0,0,0,.8), 0 0 0 1px #0b0d10;
-  padding: calc(26 * var(--u)) calc(24 * var(--u));
-  display: flex; flex-direction: column; align-items: center;
-  font-size: calc(16 * var(--u));
+  background: linear-gradient(160deg, #3b4756 0%, #27303b 38%, #171c23 100%);
+  box-shadow: inset 0 2px 1px rgba(255,255,255,.22), inset 0 -10px 24px rgba(0,0,0,.55), 0 50px 90px -30px rgba(0,0,0,.9), 0 0 0 1px #0b0d10, 0 0 120px -20px rgba(var(--glow), .22);
+  padding: calc(26 * var(--u)) calc(24 * var(--u)); display: flex; flex-direction: column; align-items: center;
+  transition: transform .9s var(--ease);
 }
+body.rx .phone { animation: nudge .5s var(--ease); }
+@keyframes nudge { 30% { transform: translate3d(-2px, 0, 0) rotate(-.25deg); } 60% { transform: translate3d(2px, 0, 0) rotate(.25deg); } }
 .ear { width: 4.4em; height: .5em; border-radius: 1em; background: #0d1014; box-shadow: inset 0 1px 2px #000, 0 1px 0 rgba(255,255,255,.12); margin: .4em 0 .9em; }
 .brand { font-size: .62em; letter-spacing: .32em; color: #9fb0c2; margin-bottom: .9em; font-weight: 600; }
 .bezel { width: 100%; border-radius: 1.1em 1.1em 2.2em 2.2em; background: #0c0f12; padding: .8em .8em 1em; box-shadow: inset 0 2px 6px #000, 0 1px 0 rgba(255,255,255,.14); }
-.lcd {
-  height: 14.7em; background: linear-gradient(180deg, var(--lcd) 0%, var(--lcd-dark) 100%); border-radius: .35em; color: var(--pixel);
-  font-family: "LCD", ui-monospace, monospace; font-size: 1.5em; line-height: .96; padding: .28em .42em .2em;
-  display: flex; flex-direction: column; position: relative; overflow: hidden;
-  box-shadow: inset 0 0 18px rgba(28,38,22,.35);
-}
+.lcd { height: 14.7em; background: linear-gradient(180deg, var(--lcd) 0%, var(--lcd-dark) 100%); border-radius: .35em; color: var(--pixel);
+  font-family: "LCD", ui-monospace, monospace; font-size: 1.5em; line-height: .96; padding: .28em .42em .2em; display: flex; flex-direction: column; position: relative; overflow: hidden;
+  box-shadow: inset 0 0 18px rgba(28,38,22,.35), 0 0 34px -6px rgba(var(--glow), .5); }
 .lcd::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(28,38,22,.07) 0 1px, transparent 1px 3px); }
 .status { display: flex; justify-content: space-between; align-items: flex-end; font-size: .78em; height: 1em; flex: none; }
-.bars { display: inline-flex; gap: 1px; align-items: flex-end; height: .8em; }
-.bars i { width: 3px; background: var(--pixel); display: block; }
+.bars { display: inline-flex; gap: 1px; align-items: flex-end; height: .8em; } .bars i { width: 3px; background: var(--pixel); display: block; }
+body.tx .bars i { animation: bar .8s steps(2) infinite; } .bars i:nth-child(2) { animation-delay: .15s; } .bars i:nth-child(3) { animation-delay: .3s; } .bars i:nth-child(4) { animation-delay: .45s; }
+@keyframes bar { 50% { opacity: .15; } }
 .batt { display: inline-block; width: 1.3em; height: .6em; border: 1.5px solid var(--pixel); position: relative; padding: 1px; }
 .batt::before { content: ""; display: block; height: 100%; width: 75%; background: var(--pixel); }
 .batt::after { content: ""; position: absolute; right: -4px; top: 25%; width: 2px; height: 50%; background: var(--pixel); }
 .view { flex: 1; min-height: 0; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: .12em; }
 .view.center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-.clock { font-size: 2.3em; line-height: 1; }
+/* a new screen paints in row by row, the way a slow LCD refreshes */
+.view .ln { display: block; animation: paint 70ms linear both; animation-delay: calc(var(--i) * 38ms); min-height: .96em; }
+@keyframes paint { from { opacity: 0; } to { opacity: 1; } }
+.clock { font-size: 2.3em; line-height: 1; } .sub { opacity: .75; }
 .entry { flex: none; border-top: 1.5px solid var(--pixel); min-height: 1.1em; display: flex; align-items: center; gap: .25em; overflow: hidden; white-space: pre; }
 .entry .mode { font-size: .72em; border: 1.5px solid var(--pixel); padding: 0 .2em; line-height: 1; flex: none; }
-.entry .typed { flex: 1; overflow: hidden; text-align: left; direction: ltr; }
+.entry .typed { flex: 1; overflow: hidden; }
 .cursor { display: inline-block; width: .5em; height: .82em; background: var(--pixel); vertical-align: -.08em; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 .soft { flex: none; display: flex; justify-content: space-between; font-size: .86em; height: 1em; }
 .dots::after { content: ""; animation: dots 1.2s steps(4) infinite; }
 @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
-
 .nav { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: .6em; width: 100%; margin: 1.05em 0 .75em; align-items: center; }
 .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5em .6em; width: 100%; }
-button.key {
-  all: unset; cursor: pointer; text-align: center; user-select: none; -webkit-tap-highlight-color: transparent;
-  height: 2.55em; border-radius: 1.3em / 1.1em; color: #171b20;
-  background: linear-gradient(180deg, #e9edf1 0%, #c3cad2 55%, #9aa3ad 100%);
-  box-shadow: inset 0 1px 0 #fff, 0 3px 0 #0a0c0f, 0 5px 8px rgba(0,0,0,.5);
-  display: flex; align-items: baseline; justify-content: center; gap: .32em; transition: transform .05s, box-shadow .05s;
-}
-button.key b { font-size: 1.28em; font-weight: 700; }
-button.key small { font-size: .58em; letter-spacing: .1em; color: #3c4650; font-weight: 600; text-transform: lowercase; }
+button.key { all: unset; cursor: pointer; text-align: center; user-select: none; -webkit-tap-highlight-color: transparent; height: 2.55em; border-radius: 1.3em / 1.1em; color: #171b20;
+  background: linear-gradient(180deg, #e9edf1 0%, #c3cad2 55%, #9aa3ad 100%); box-shadow: inset 0 1px 0 #fff, 0 3px 0 #0a0c0f, 0 5px 8px rgba(0,0,0,.5);
+  display: flex; align-items: baseline; justify-content: center; gap: .32em; transition: transform .12s var(--ease), box-shadow .12s var(--ease); }
+button.key b { font-size: 1.28em; font-weight: 700; } button.key small { font-size: .58em; letter-spacing: .1em; color: #3c4650; font-weight: 600; }
 button.key.down, button.key:active { transform: translateY(2px); box-shadow: inset 0 1px 0 #fff, 0 1px 0 #0a0c0f, 0 2px 4px rgba(0,0,0,.5); }
 button.key:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .nav button.key { height: 2.2em; align-items: center; font-size: .8em; font-weight: 700; letter-spacing: .06em; }
-.key.call { background: linear-gradient(180deg, #7ed58c, #2f9a48); color: #06260e; }
-.key.end { background: linear-gradient(180deg, #f08a7c, #c23a2c); color: #2c0703; }
+.key.call { background: linear-gradient(180deg, #7ed58c, #2f9a48); color: #06260e; } .key.end { background: linear-gradient(180deg, #f08a7c, #c23a2c); color: #2c0703; }
 .key.clear { height: 1.9em !important; border-radius: .9em; }
-.hint { margin-top: 16px; font-size: 13px; color: var(--dim); text-align: center; line-height: 1.5; }
-.hint kbd { font: 600 12px ui-monospace, monospace; color: var(--ink); background: #2a2520; border: 1px solid #3b342d; border-radius: 4px; padding: 1px 5px; }
 
-/* ---------- side ---------- */
-.side { display: grid; grid-template-rows: auto minmax(0, .8fr) minmax(0, 1.2fr); gap: 16px; min-width: 0; min-height: 0; }
-header h1 { font-size: 26px; line-height: 1.1; margin: 0 0 6px; letter-spacing: -.02em; font-weight: 650; }
-header p { margin: 0; color: var(--dim); font-size: 14.5px; max-width: 70ch; }
-.meters { display: flex; gap: 22px; margin-top: 12px; font: 500 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dim); flex-wrap: wrap; }
-.meters b { color: var(--ink); font-weight: 600; }
-.meters .live b { color: var(--amber); }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.panel h2 { margin: 0; padding: 11px 16px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); font-weight: 600; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 12px; }
-.panel h2 span { letter-spacing: 0; text-transform: none; font-weight: 500; }
-pre#source { margin: 0; padding: 14px 16px; overflow: auto; flex: 1; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #cfc7ba; white-space: pre-wrap; overflow-wrap: anywhere; }
-#source .id { color: var(--amber); } #source .cmp { color: #8ecae6; } #source .str { color: #a7c98b; } #source .act { color: #e59ac4; }
-iframe { border: 0; flex: 1; width: 100%; background: #fbfaf8; }
-/* ---------- recording mode (?rec): room for a caption, no helper text ---------- */
-body.rec { padding-bottom: 118px; }
-body.rec .hint { display: none; }
-body.rec .phone { --u: min(1.12px, calc((100vh - 190px) / 780)); }
+/* under the handset: one action, then a tiny legend */
+.under { height: 46px; display: flex; align-items: center; justify-content: center; }
+.cta { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 12px; padding: 6px 6px 6px 20px; border-radius: 99px; font-size: 14.5px; font-weight: 520;
+  color: #10130d; background: var(--lcd); box-shadow: 0 10px 30px -10px rgba(var(--glow), .7), inset 0 1px 0 rgba(255,255,255,.5); transition: transform .5s var(--ease), box-shadow .5s var(--ease); }
+.cta kbd { font: 600 14px "Geist Mono", ui-monospace, monospace; }
+.cta .ico { width: 34px; height: 34px; border-radius: 50%; background: rgba(16,19,13,.12); display: grid; place-items: center; transition: transform .5s var(--ease); }
+.cta:hover { transform: translateY(-1px); } .cta:hover .ico { transform: translate(2px, -1px) scale(1.06); } .cta:active { transform: scale(.97); }
+.legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--dim); }
+.legend b { font: 600 11.5px "Geist Mono", ui-monospace, monospace; color: var(--ink); background: rgba(255,244,225,.07); box-shadow: inset 0 0 0 1px var(--hair); border-radius: 6px; padding: 2px 6px; margin-right: 6px; }
+[hidden] { display: none !important; }
+
+/* ---------- the link between phone and browser ---------- */
+.wire { position: relative; }
+.wire::before { content: ""; position: absolute; left: 6px; right: 6px; top: 50%; height: 1px; background: linear-gradient(90deg, transparent, var(--hair) 20%, var(--hair) 80%, transparent); }
+.wire i { position: absolute; top: 50%; left: 0; width: 7px; height: 7px; margin-top: -3px; border-radius: 50%; background: var(--lcd); box-shadow: 0 0 14px 2px rgba(var(--glow), .8); opacity: 0; }
+body.tx .wire i { animation: go 1.1s var(--ease) infinite; }
+body.rx .wire i { animation: back .7s var(--ease) 1; background: var(--amber); box-shadow: 0 0 14px 2px rgba(240,166,58,.8); }
+@keyframes go { 0% { transform: translateX(0); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateX(57px); opacity: 0; } }
+@keyframes back { 0% { transform: translateX(57px); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { transform: translateX(0); opacity: 0; } }
+.wire span { position: absolute; top: calc(50% + 12px); left: 0; right: 0; text-align: center; font: 500 9.5px "Geist Mono", ui-monospace, monospace; letter-spacing: .18em; color: var(--faint); }
+
+/* ---------- right side: nested cards ---------- */
+.right { display: grid; grid-template-rows: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; min-width: 0; min-height: 0; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: 16px; min-height: 0; }
+.card { background: var(--shell); box-shadow: inset 0 0 0 1px var(--hair); border-radius: 26px; padding: 6px; min-height: 0; display: flex; }
+.core { flex: 1; min-width: 0; border-radius: 20px; background: var(--core); box-shadow: inset 0 1px 0 rgba(255,244,225,.07); display: flex; flex-direction: column; overflow: hidden; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 11px; flex: none; }
+.tag { font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; font-weight: 560; color: var(--ink); display: flex; align-items: center; gap: 9px; }
+.tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); transition: background .5s var(--ease), box-shadow .5s var(--ease); }
+body.live .source .tag::before { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+.note { font-size: 12px; color: var(--dim); }
+iframe { border: 0; flex: 1; width: 100%; background: #f7f5f1; border-radius: 14px 14px 20px 20px; }
+.browser .core { background: #1a1816; }
+pre#source { margin: 0; padding: 2px 16px 14px; overflow: auto; flex: 1; font: 12.5px/1.6 "Geist Mono", ui-monospace, monospace; color: #bdb5a8; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: #3a342d transparent; }
+pre#source:empty::before { content: "The model's reply prints here as it arrives."; color: var(--faint); font-family: "Geist", sans-serif; font-size: 13px; }
+#source .id { color: var(--amber); } #source .cmp { color: #9ccbe2; } #source .str { color: #a9c58d; } #source .act { color: #e3a0c6; }
+body.live pre#source::after { content: ""; display: inline-block; width: 7px; height: 14px; background: var(--amber); vertical-align: -2px; margin-left: 2px; animation: blink .8s steps(1) infinite; }
+.stats .core { padding: 14px 16px; justify-content: space-between; gap: 10px; }
+.stat small { display: block; font-size: 11.5px; color: var(--dim); margin-bottom: 3px; }
+.stat b { font: 560 30px/1 "Geist", sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.stat b span { font-size: 14px; color: var(--dim); font-weight: 420; letter-spacing: 0; margin-left: 3px; }
+.meter { height: 3px; border-radius: 3px; background: rgba(255,244,225,.08); margin-top: 8px; overflow: hidden; }
+.meter i { display: block; height: 100%; width: 100%; background: var(--lcd); transform-origin: left; transform: scaleX(0); transition: transform .8s var(--ease); }
+
+/* ---------- recording mode (?rec): room for a caption ---------- */
 #cap { display: none; }
-body.rec #cap {
-  display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: 96px; align-items: center; justify-content: center; text-align: center;
-  padding: 0 40px; font-size: 30px; font-weight: 600; letter-spacing: -.01em; color: var(--ink);
-  background: linear-gradient(180deg, transparent, rgba(10,8,7,.9) 30%); transition: opacity .25s;
-}
-#cap em { font-style: normal; color: var(--amber); }
-@media (max-width: 900px) { body { grid-template-columns: 1fr; overflow: auto; } .side { display: none; } }
-@media (prefers-reduced-motion: reduce) { .cursor, .dots::after { animation: none; } }
+body.rec { padding-bottom: 104px; } body.rec .under, body.rec .pills { display: none; }
+body.rec #cap { display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: 92px; z-index: 6; align-items: center; justify-content: center; text-align: center; padding: 0 40px;
+  font-size: 29px; font-weight: 540; letter-spacing: -.015em; background: linear-gradient(180deg, transparent, rgba(10,9,8,.92) 35%); transition: opacity .3s var(--ease); }
+#cap em { font-style: normal; color: var(--lcd); }
+@media (max-width: 940px) { body { overflow: auto; padding: 16px; } .stage { grid-template-columns: 1fr; } .wire, .right { display: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; } .rise { opacity: 1; transform: none; filter: none; } }
 </style>
 </head>
 <body>
+<div class="ambient"></div><div class="grain"></div>
+
+<header class="top rise">
+  <div class="mark"><i></i>OpenUI on a dumb phone <span>USSD renderer</span></div>
+  <div class="pills">
+    <button class="pill" id="solo">Phone only</button>
+    <a class="pill" href="https://github.com/tman6290/openui-dumbphone" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</header>
+
 <main class="stage">
-  <div class="phone" aria-label="Keypad phone simulator">
-    <div class="ear"></div>
-    <div class="brand">OPENUI 3310</div>
-    <div class="bezel">
-      <div class="lcd">
-        <div class="status"><span class="bars"><i style="height:25%"></i><i style="height:50%"></i><i style="height:75%"></i><i style="height:100%"></i></span><span id="net">2G</span><span class="batt"></span></div>
-        <div class="view center" id="view" aria-live="polite"></div>
-        <div class="entry" id="entry" hidden><span class="mode" id="mode">123</span><span class="typed"><span id="typed"></span><span class="cursor"></span></span></div>
-        <div class="soft"><span id="softL"></span><span id="softR"></span></div>
+  <section class="left">
+    <div class="phonewrap rise" style="--d:.08s">
+      <div class="rings"><i></i><i></i><i></i></div>
+      <div class="phone" aria-label="Keypad phone">
+        <div class="ear"></div>
+        <div class="brand">OPENUI 3310</div>
+        <div class="bezel">
+          <div class="lcd">
+            <div class="status"><span class="bars"><i style="height:25%"></i><i style="height:50%"></i><i style="height:75%"></i><i style="height:100%"></i></span><span>2G</span><span class="batt"></span></div>
+            <div class="view center" id="view" aria-live="polite"></div>
+            <div class="entry" id="entry" hidden><span class="mode" id="mode">123</span><span class="typed"><span id="typed"></span><span class="cursor"></span></span></div>
+            <div class="soft"><span id="softL"></span><span id="softR"></span></div>
+          </div>
+        </div>
+        <div class="nav">
+          <button class="key call" data-k="call" aria-label="Send">SEND</button>
+          <button class="key clear" data-k="clear" aria-label="Delete">C</button>
+          <button class="key end" data-k="end" aria-label="End call">END</button>
+        </div>
+        <div class="keys" id="keys"></div>
       </div>
     </div>
-    <div class="nav">
-      <button class="key call" data-k="call" aria-label="Call or send">SEND</button>
-      <button class="key clear" data-k="clear" aria-label="Delete">C</button>
-      <button class="key end" data-k="end" aria-label="End call">END</button>
+    <div class="under rise" style="--d:.2s">
+      <button class="cta" id="dial">Dial <kbd>*384#</kbd><span class="ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></span></button>
+      <div class="legend" id="legend" hidden><span><b>1-8</b>pick</span><span><b>9</b>more</span><span><b>0</b>back</span><span><b>00</b>home</span><span><b>Enter</b>send</span></div>
     </div>
-    <div class="keys" id="keys"></div>
-  </div>
-  <p class="hint">Dial <kbd>*384#</kbd> and press <kbd>SEND</kbd>. Your keyboard works too: digits, letters, <kbd>Enter</kbd>, <kbd>Backspace</kbd>, <kbd>Esc</kbd>.<br>On the keypad, <kbd>*</kbd> switches between 123 and abc.</p>
-</main>
+  </section>
 
-<section class="side">
-  <header>
-    <h1>One response. Two screens.</h1>
-    <p>The model answers in OpenUI Lang, using OpenUI's standard component library. The phone on the left draws that answer as USSD menus over the same protocol a real mobile network uses. The browser on the right draws the same answer with OpenUI's React renderer.</p>
-    <div class="meters">
-      <span>screen <b id="mChars">0</b>/160 chars</span>
-      <span>round trips <b id="mTrips">0</b></span>
-      <span>data used on phone <b>0 KB</b></span>
-      <span class="live" id="mLive" hidden><b>model is writing</b></span>
+  <div class="wire" aria-hidden="true"><i></i><span>USSD</span></div>
+
+  <section class="right">
+    <article class="card browser rise" style="--d:.16s"><div class="core">
+      <div class="head"><span class="tag">Browser</span><span class="note">same reply, OpenUI React renderer</span></div>
+      <iframe src="/react.html" title="The same reply in a browser" id="react"></iframe>
+    </div></article>
+    <div class="row">
+      <article class="card source rise" style="--d:.24s"><div class="core">
+        <div class="head"><span class="tag">Model reply</span><span class="note">OpenUI Lang</span></div>
+        <pre id="source"></pre>
+      </div></article>
+      <article class="card stats rise" style="--d:.32s"><div class="core">
+        <div class="stat"><small>On screen</small><b id="mChars">0<span>/ 160</span></b><div class="meter"><i id="mBar"></i></div></div>
+        <div class="stat"><small>Round trips</small><b id="mTrips">0</b></div>
+        <div class="stat"><small>Phone data used</small><b>0<span>KB</span></b></div>
+      </div></article>
     </div>
-  </header>
-  <div class="panel">
-    <h2>What the model sent <span>OpenUI Lang</span></h2>
-    <pre id="source" aria-label="OpenUI Lang source"></pre>
-  </div>
-  <div class="panel">
-    <h2>Same response in a browser <span>OpenUI React renderer</span></h2>
-    <iframe src="/react.html" title="React rendering of the same response" id="react"></iframe>
-  </div>
-</section>
+  </section>
+</main>
 
 <div id="cap" aria-hidden="true"></div>
 <script>
 const $ = (id) => document.getElementById(id);
-if (new URLSearchParams(location.search).has("rec")) document.body.classList.add("rec");
-window.setCaption = (html) => { const c = $("cap"); c.style.opacity = 0; setTimeout(() => { c.innerHTML = `<span>${html}</span>`; c.style.opacity = 1; }, 180); };
-if (new URLSearchParams(location.search).has("solo")) document.body.classList.add("solo");
+const Q = new URLSearchParams(location.search);
+if (Q.has("solo")) document.body.classList.add("solo");
+if (Q.has("rec")) document.body.classList.add("rec");
+$("solo").onclick = () => { const on = document.body.classList.toggle("solo"); $("solo").textContent = on ? "Show browser" : "Phone only"; };
+window.setCaption = (html) => { const c = $("cap"); c.style.opacity = 0; setTimeout(() => { c.innerHTML = `<span>${html}</span>`; c.style.opacity = 1; }, 200); };
 
 const KEYS = [["1", ".,?!"], ["2", "abc"], ["3", "def"], ["4", "ghi"], ["5", "jkl"], ["6", "mno"], ["7", "pqrs"], ["8", "tuv"], ["9", "wxyz"], ["*", "abc"], ["0", "space"], ["#", ""]];
 const TAPS = { 1: ".,?!1", 2: "abc2", 3: "def3", 4: "ghi4", 5: "jkl5", 6: "mno6", 7: "pqrs7", 8: "tuv8", 9: "wxyz9", 0: " 0" };
 $("keys").innerHTML = KEYS.map(([k, sub]) => `<button class="key" data-k="${k}" aria-label="${k}"><b>${k}</b><small>${sub}</small></button>`).join("");
 
-const S = { mode: "idle", dial: "", sessionId: "", replies: [], body: "", input: "", abc: false, trips: 0, tap: null };
-const PHONE = "+15550100";
-
-function esc(s) { return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+const S = { mode: "idle", dial: "", sessionId: "", replies: [], body: "", input: "", abc: false, trips: 0, tap: null, painted: "" };
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const pulse = (cls, ms) => { document.body.classList.add(cls); setTimeout(() => document.body.classList.remove(cls), ms); };
 
 function draw() {
-  const view = $("view"), entry = $("entry");
-  view.className = "view" + (S.mode === "ussd" || S.mode === "ended" ? "" : " center");
-  entry.hidden = S.mode !== "ussd";
+  const view = $("view"), inCall = S.mode === "ussd" || S.mode === "ended";
+  view.className = "view" + (inCall ? "" : " center");
+  $("entry").hidden = S.mode !== "ussd";
+  $("dial").hidden = S.mode !== "idle"; $("legend").hidden = S.mode === "idle";
+  document.body.classList.toggle("tx", S.mode === "wait");
   if (S.mode === "idle") {
     const t = new Date();
-    view.innerHTML = S.dial ? `<div class="clock">${esc(S.dial)}</div>` : `<div class="clock">${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}</div><div>No internet</div>`;
-    $("softL").textContent = S.dial ? "Call" : "Menu"; $("softR").textContent = S.dial ? "Clear" : "Names";
+    view.innerHTML = S.dial ? `<div class="clock">${esc(S.dial)}</div>` : `<div class="clock">${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}</div><div class="sub">No internet</div>`;
+    $("softL").textContent = S.dial ? "Call" : "Menu"; $("softR").textContent = S.dial ? "Clear" : "Names"; S.painted = "";
   } else if (S.mode === "wait") {
     view.innerHTML = `<div>USSD code running<span class="dots"></span></div>`;
-    $("softL").textContent = ""; $("softR").textContent = "Cancel";
-  } else if (S.mode === "ussd") {
-    view.textContent = S.body; view.scrollTop = 0;
+    $("softL").textContent = ""; $("softR").textContent = "Cancel"; S.painted = "";
+  } else {
+    // Repaint row by row only when the screen text is new, so typing does not replay it.
+    if (S.painted !== S.body) { view.innerHTML = S.body.split("\n").map((l, i) => `<span class="ln" style="--i:${i}">${esc(l)}</span>`).join(""); S.painted = S.body; }
     $("typed").textContent = S.input; $("mode").textContent = S.abc ? "abc" : "123";
-    $("softL").textContent = "Send"; $("softR").textContent = "Cancel";
-  } else if (S.mode === "ended") {
-    view.textContent = S.body;
-    $("softL").textContent = ""; $("softR").textContent = "OK";
+    $("softL").textContent = S.mode === "ussd" ? "Send" : ""; $("softR").textContent = S.mode === "ussd" ? "Cancel" : "OK";
   }
   $("mTrips").textContent = S.trips;
 }
 
 async function request() {
   S.mode = "wait"; draw();
-  const body = new URLSearchParams({ sessionId: S.sessionId, serviceCode: S.dial || "*384#", phoneNumber: PHONE, networkCode: "99999", text: S.replies.join("*") });
+  const body = new URLSearchParams({ sessionId: S.sessionId, serviceCode: S.dial || "*384#", phoneNumber: "+15550100", networkCode: "99999", text: S.replies.join("*") });
   try {
-    const res = await fetch("/ussd", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
-    const text = await res.text();
-    if (S.mode !== "wait") return; // cancelled meanwhile
+    const text = await (await fetch("/ussd", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body })).text();
+    if (S.mode !== "wait") return; // hung up meanwhile
     S.trips++;
     S.body = text.replace(/^(CON|END) ?/, "");
     S.mode = text.startsWith("END") ? "ended" : "ussd";
-    $("mChars").textContent = S.body.length;
-  } catch {
-    S.body = "Connection problem or invalid MMI code."; S.mode = "ended";
-  }
+    $("mChars").firstChild.nodeValue = S.body.length; $("mBar").style.transform = `scaleX(${Math.min(1, S.body.length / 160)})`;
+    pulse("rx", 750);
+  } catch { S.body = "Connection problem or invalid MMI code."; S.mode = "ended"; }
   S.input = ""; draw(); peek();
 }
 
 function commitTap() { if (S.tap) { clearTimeout(S.tap.timer); S.tap = null; } }
-
 function press(k) {
   if (k === "end") { commitTap(); Object.assign(S, { mode: "idle", dial: "", input: "", replies: [], sessionId: "", abc: false }); draw(); return; }
   if (S.mode === "wait") return;
@@ -219,79 +286,68 @@ function press(k) {
     else if (k === "call") {
       if (/^\*\d+(\*\d+)*#$/.test(S.dial)) {
         S.sessionId = "sim-" + Math.random().toString(36).slice(2, 12);
-        // *384*2# dials straight into option 2, as on a real network.
-        S.replies = S.dial.slice(1, -1).split("*").slice(1);
+        S.replies = S.dial.slice(1, -1).split("*").slice(1); // *384*2# dials straight into option 2
         S.trips = 0; request(); return;
       }
       if (S.dial) { S.body = "Connection problem or invalid MMI code."; S.mode = "ended"; }
     } else if (S.dial.length < 20) S.dial += k;
     draw(); return;
   }
-  // in a USSD dialog
   if (k === "call") { commitTap(); if (S.input) { S.replies.push(S.input); request(); } return; }
   if (k === "clear") { commitTap(); S.input = S.input.slice(0, -1); draw(); return; }
   if (k === "*") { commitTap(); S.abc = !S.abc; draw(); return; }
   if (S.input.length >= 80) return;
   if (!S.abc || k === "#") { commitTap(); S.input += k; draw(); return; }
-  // multi-tap text entry
-  const letters = TAPS[k];
-  if (S.tap && S.tap.key === k) {
-    clearTimeout(S.tap.timer);
-    S.tap.i = (S.tap.i + 1) % letters.length;
-    S.input = S.input.slice(0, -1) + letters[S.tap.i];
-  } else { commitTap(); S.tap = { key: k, i: 0 }; S.input += letters[0]; }
+  const letters = TAPS[k]; // multi-tap text entry
+  if (S.tap && S.tap.key === k) { clearTimeout(S.tap.timer); S.tap.i = (S.tap.i + 1) % letters.length; S.input = S.input.slice(0, -1) + letters[S.tap.i]; }
+  else { commitTap(); S.tap = { key: k, i: 0 }; S.input += letters[0]; }
   S.tap.timer = setTimeout(() => { S.tap = null; }, 850);
   draw();
 }
-
-function flash(k) {
-  const el = document.querySelector(`[data-k="${CSS.escape(k)}"]`);
-  if (!el) return; el.classList.add("down"); setTimeout(() => el.classList.remove("down"), 110);
-}
+function flash(k) { const el = document.querySelector(`[data-k="${CSS.escape(k)}"]`); if (el) { el.classList.add("down"); setTimeout(() => el.classList.remove("down"), 120); } }
 document.querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => { press(b.dataset.k); b.blur(); }));
+
+// The one-click start: the code is keyed in for you, visibly, then sent.
+$("dial").onclick = async () => {
+  if (S.mode !== "idle") return;
+  S.dial = ""; $("dial").blur();
+  for (const ch of "*384#") { flash(ch); press(ch); await new Promise((r) => setTimeout(r, 130)); }
+  flash("call"); press("call");
+};
+
 window.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  let k = null;
-  if (/^[0-9*#]$/.test(e.key)) {
-    // A real keyboard types digits directly, whatever the keypad mode.
-    if (S.mode === "ussd" && e.key !== "*") { commitTap(); if (S.input.length < 80) S.input += e.key; flash(e.key); draw(); e.preventDefault(); return; }
-    if (S.mode === "ussd" && e.key === "*") { commitTap(); S.input += "*"; draw(); e.preventDefault(); return; }
-    k = e.key;
-  } else if (e.key === "Enter") k = "call";
-  else if (e.key === "Backspace") k = "clear";
-  else if (e.key === "Escape") k = "end";
-  else if (S.mode === "ussd" && e.key.length === 1) {
-    commitTap(); if (S.input.length < 80) S.input += e.key; draw(); e.preventDefault();
-    const d = Object.keys(TAPS).find((n) => TAPS[n].includes(e.key.toLowerCase())); if (d) flash(d);
-    return;
-  }
-  if (k) { e.preventDefault(); flash(k); press(k); }
+  const typing = S.mode === "ussd";
+  if (e.key === "Enter") { e.preventDefault(); if (S.mode === "idle" && !S.dial) { $("dial").onclick(); return; } flash("call"); press("call"); return; }
+  if (e.key === "Backspace") { e.preventDefault(); flash("clear"); press("clear"); return; }
+  if (e.key === "Escape") { e.preventDefault(); flash("end"); press("end"); return; }
+  if (e.key.length !== 1) return;
+  if (typing) { // a real keyboard types characters directly, whatever the keypad mode
+    e.preventDefault(); commitTap(); if (S.input.length < 80) S.input += e.key; draw();
+    const d = /^[0-9*#]$/.test(e.key) ? e.key : Object.keys(TAPS).find((n) => TAPS[n].includes(e.key.toLowerCase())); if (d) flash(d);
+  } else if (/^[0-9*#]$/.test(e.key)) { e.preventDefault(); flash(e.key); press(e.key); }
 });
 
-// ---------- side panels ----------
+// ---------- right side ----------
 let lastSource = null, lastStreaming = null, lastState = "{}", reactReady = false;
 function highlight(src) {
-  return esc(src)
-    .replace(/("(?:[^"\\]|\\.)*")/g, '<span class="str">$1</span>')
-    .replace(/^([A-Za-z_$][\w$]*)(\s*=)/gm, '<span class="id">$1</span>$2')
-    .replace(/\b([A-Z][A-Za-z0-9]*)\(/g, '<span class="cmp">$1</span>(')
-    .replace(/(@[A-Za-z]+)/g, '<span class="act">$1</span>');
+  return esc(src).replace(/("(?:[^"\\]|\\.)*")/g, '<span class="str">$1</span>').replace(/^([A-Za-z_$][\w$]*)(\s*=)/gm, '<span class="id">$1</span>$2')
+    .replace(/\b([A-Z][A-Za-z0-9]*)\(/g, '<span class="cmp">$1</span>(').replace(/(@[A-Za-z]+)/g, '<span class="act">$1</span>');
 }
-function pushReact() {
-  if (reactReady) $("react").contentWindow.postMessage({ type: "openui", source: lastSource || "", streaming: !!lastStreaming, state: JSON.parse(lastState) }, location.origin);
-}
+function pushReact() { if (reactReady) $("react").contentWindow.postMessage({ type: "openui", source: lastSource || "", streaming: !!lastStreaming, state: JSON.parse(lastState) }, location.origin); }
 window.addEventListener("message", (e) => { if (e.origin === location.origin && e.data && e.data.type === "openui-ready") { reactReady = true; pushReact(); } });
 async function peek() {
   if (!S.sessionId || document.body.classList.contains("solo")) return;
   try {
     const r = await (await fetch("/peek?sessionId=" + encodeURIComponent(S.sessionId))).json();
-    $("mLive").hidden = !r.streaming;
+    document.body.classList.toggle("live", !!r.streaming);
     const state = JSON.stringify(r.state || {});
     if (r.source === lastSource && r.streaming === lastStreaming && state === lastState) return;
     const sameSource = r.source === lastSource;
     lastSource = r.source; lastStreaming = r.streaming; lastState = state;
-    if (sameSource) { if (!r.streaming) $("source").scrollTop = 0; pushReact(); return; }
-    const pre = $("source"); pre.innerHTML = highlight(r.source); pre.scrollTop = r.streaming ? pre.scrollHeight : 0;
+    const pre = $("source");
+    if (!sameSource) pre.innerHTML = highlight(r.source);
+    pre.scrollTop = r.streaming ? pre.scrollHeight : 0;
     pushReact();
   } catch {}
 }

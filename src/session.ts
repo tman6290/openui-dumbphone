@@ -428,7 +428,7 @@ export class Session {
     const canBack = !numberEntry && (frame.page > 0 || this.stack.length > 1 || !this.atHome);
 
     let body = page.body;
-    if (!body && this.streaming) body = "Thinking...";
+    if (!body && this.streaming) body = "Writing your answer. Press 9 to see it.";
     if (this.failed && !this.src) body = `Could not get an answer (${toGsm7(this.failed)}).`;
     if (!body && !this.streaming) body = "Nothing to show.";
     if (this.streaming && last && page.body) body += "\n...";
