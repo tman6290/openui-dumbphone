@@ -93,6 +93,8 @@ A keypad phone has no browser, so the answer has to bring today's facts with it.
 
 The server knows no weather or currency API. Ask for the weather in Lisbon and the model finds a forecast source through Monid, calls it, and writes the result as OpenUI Lang. The simulator shows each lookup above the model's reply. The phone shows `Looking it up live.` until the first screen is ready.
 
+![A live weather answer, with the Monid lookups shown above the model's reply](docs/live.png)
+
 `MONID_MAX_USD` (default `0.06`) hides sources that cost more per call, and `run_data` only accepts sources that `find_data` offered. Code: `src/monid.ts`.
 
 ## On a real network
