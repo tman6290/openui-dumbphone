@@ -5,3 +5,5 @@ node_modules
 dist
 *.log
 public/vendor
+demo.webm
+demo.mp4

@@ -321,7 +321,10 @@ export function compileNode(v: unknown, ctx: Ctx): Block[] {
       if (isEl(head) && (head.typeName === "CardHeader" || head.typeName === "InlineHeader")) {
         const title = str(head.props.title ?? head.props.heading);
         const sub = str(head.props.subtitle ?? head.props.description);
-        const body = [...texts(markdownToLines(sub)), ...children(kids.slice(1), ctx)];
+        const rest = children(kids.slice(1), ctx);
+        // A card that is only a header is a heading, not something to open.
+        if (!rest.length) return texts([title, ...markdownToLines(sub)]);
+        const body = [...texts(markdownToLines(sub)), ...rest];
         return title ? section(title, body) : body;
       }
       return children(kids, ctx);

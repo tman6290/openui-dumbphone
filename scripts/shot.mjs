@@ -5,7 +5,7 @@ const p = await b.newPage();
 await p.setViewport({ width: 1600, height: 900 });
 p.on("pageerror", (e) => console.log("PAGEERROR", e.message));
 p.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE", m.text()); });
-await p.goto("http://localhost:3111/", { waitUntil: "networkidle0" });
+await p.goto(process.env.SHOT_URL ?? "http://localhost:3111/", { waitUntil: "networkidle0" });
 for (const k of keys) {
   if (k.startsWith("wait")) { await new Promise(r => setTimeout(r, Number(k.slice(4)))); continue; }
   if (k.startsWith("shot:")) { await p.screenshot({ path: k.slice(5) }); continue; }

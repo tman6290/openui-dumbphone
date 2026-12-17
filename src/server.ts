@@ -13,14 +13,18 @@ try { process.loadEnvFile(); } catch { /* no .env file */ }
 
 const PORT = Number(process.env.PORT ?? 3000);
 const LIMIT = Number(process.env.USSD_LIMIT ?? 160);
-const DEADLINE = Number(process.env.USSD_DEADLINE_MS ?? 4500);
+const DEADLINE = Number(process.env.USSD_DEADLINE_MS ?? 7000);
 // OpenUI Cloud is the default (free models, key from `npx @openuidev/cli generate-api-key`).
 // Any OpenAI-compatible endpoint works through LLM_BASE_URL + LLM_API_KEY + LLM_MODEL.
 const apiKey = process.env.LLM_API_KEY || process.env.THESYS_API_KEY || "";
 const baseUrl = process.env.LLM_BASE_URL || "https://api.thesys.dev/v1";
 const modelName = process.env.LLM_MODEL || "google/gemini-4-hydrogen-free";
 
-const model = apiKey ? openAiCompatible({ baseUrl, apiKey, model: modelName, system: systemPrompt }) : recorded();
+// A phone call is waiting on the answer, so the model is asked not to deliberate for long.
+const effort = process.env.LLM_REASONING_EFFORT ?? "low";
+const extra = effort ? { reasoning_effort: effort } : undefined;
+
+const model = apiKey ? openAiCompatible({ baseUrl, apiKey, model: modelName, system: systemPrompt, extra }) : recorded();
 
 interface Call {
   session: Session;

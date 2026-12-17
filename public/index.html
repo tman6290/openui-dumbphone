@@ -24,7 +24,7 @@ body.solo .side { display: none; }
 /* ---------- handset ---------- */
 .stage { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; }
 .phone {
-  --u: min(1px, calc((100vh - 110px) / 780));
+  --u: min(1.12px, calc((100vh - 110px) / 780));
   width: calc(340 * var(--u)); height: calc(760 * var(--u)); flex: none; position: relative;
   border-radius: calc(54 * var(--u)) calc(54 * var(--u)) calc(74 * var(--u)) calc(74 * var(--u));
   background: linear-gradient(160deg, #3a4654 0%, var(--body) 38%, #1a2028 100%);
@@ -94,6 +94,17 @@ header p { margin: 0; color: var(--dim); font-size: 14.5px; max-width: 70ch; }
 pre#source { margin: 0; padding: 14px 16px; overflow: auto; flex: 1; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #cfc7ba; white-space: pre-wrap; overflow-wrap: anywhere; }
 #source .id { color: var(--amber); } #source .cmp { color: #8ecae6; } #source .str { color: #a7c98b; } #source .act { color: #e59ac4; }
 iframe { border: 0; flex: 1; width: 100%; background: #fbfaf8; }
+/* ---------- recording mode (?rec): room for a caption, no helper text ---------- */
+body.rec { padding-bottom: 118px; }
+body.rec .hint { display: none; }
+body.rec .phone { --u: min(1.12px, calc((100vh - 190px) / 780)); }
+#cap { display: none; }
+body.rec #cap {
+  display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: 96px; align-items: center; justify-content: center; text-align: center;
+  padding: 0 40px; font-size: 30px; font-weight: 600; letter-spacing: -.01em; color: var(--ink);
+  background: linear-gradient(180deg, transparent, rgba(10,8,7,.9) 30%); transition: opacity .25s;
+}
+#cap em { font-style: normal; color: var(--amber); }
 @media (max-width: 900px) { body { grid-template-columns: 1fr; overflow: auto; } .side { display: none; } }
 @media (prefers-reduced-motion: reduce) { .cursor, .dots::after { animation: none; } }
 </style>
@@ -142,8 +153,11 @@ iframe { border: 0; flex: 1; width: 100%; background: #fbfaf8; }
   </div>
 </section>
 
+<div id="cap" aria-hidden="true"></div>
 <script>
 const $ = (id) => document.getElementById(id);
+if (new URLSearchParams(location.search).has("rec")) document.body.classList.add("rec");
+window.setCaption = (html) => { const c = $("cap"); c.style.opacity = 0; setTimeout(() => { c.innerHTML = `<span>${html}</span>`; c.style.opacity = 1; }, 180); };
 if (new URLSearchParams(location.search).has("solo")) document.body.classList.add("solo");
 
 const KEYS = [["1", ".,?!"], ["2", "abc"], ["3", "def"], ["4", "ghi"], ["5", "jkl"], ["6", "mno"], ["7", "pqrs"], ["8", "tuv"], ["9", "wxyz"], ["*", "abc"], ["0", "space"], ["#", ""]];
@@ -276,7 +290,7 @@ async function peek() {
     if (r.source === lastSource && r.streaming === lastStreaming && state === lastState) return;
     const sameSource = r.source === lastSource;
     lastSource = r.source; lastStreaming = r.streaming; lastState = state;
-    if (sameSource) { pushReact(); return; }
+    if (sameSource) { if (!r.streaming) $("source").scrollTop = 0; pushReact(); return; }
     const pre = $("source"); pre.innerHTML = highlight(r.source); pre.scrollTop = r.streaming ? pre.scrollHeight : 0;
     pushReact();
   } catch {}

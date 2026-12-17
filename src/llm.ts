@@ -8,6 +8,8 @@ export interface ModelConfig {
   apiKey: string;
   model: string;
   system: string;
+  /** Extra request fields, such as reasoning_effort. */
+  extra?: Record<string, unknown>;
 }
 
 export function openAiCompatible(cfg: ModelConfig): Model {
@@ -20,6 +22,7 @@ export function openAiCompatible(cfg: ModelConfig): Model {
         model: cfg.model,
         stream: true,
         messages: [{ role: "system", content: cfg.system }, ...messages],
+        ...cfg.extra,
       }),
     });
     if (!res.ok || !res.body) throw new Error(`model HTTP ${res.status}`);
