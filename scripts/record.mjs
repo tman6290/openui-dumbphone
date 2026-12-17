@@ -121,7 +121,7 @@ await screen("0.Back");
 await done();
 await sleep(2800);
 
-await caption("<em>OpenUI on a dumb phone.</em> Generative UI for the phones a chat window cannot reach.");
+await caption("<em>Revive: AI on a dumb phone.</em> Built with OpenUI. Generative UI for the phones a chat window cannot reach.");
 await sleep(3000);
 
 recording = false;

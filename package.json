@@ -1,7 +1,7 @@
 {
   "name": "openui-dumbphone",
   "version": "0.1.0",
-  "description": "OpenUI on a dumb phone: generative UI rendered as USSD menus, no app and no internet.",
+  "description": "Revive: AI on a dumb phone. Built with OpenUI: generative UI rendered as USSD menus and texts, no app and no internet.",
   "scripts": {
     "start": "tsx src/server.ts",
     "dev": "tsx watch src/server.ts",
