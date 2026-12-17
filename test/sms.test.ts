@@ -56,39 +56,53 @@ describe("SMS front door", () => {
   });
 });
 
-import { sendTextsTool } from "../src/sms.js";
+import { textDrafts } from "../src/sms.js";
 
 describe("texting other people for the caller", () => {
   const caller = { user: "sms:5550100", address: "+15550100", channel: "sms" as const };
+  const key = "15550100";
   function setupTool(allowance = 10) {
     const sent: { to: string; text: string }[] = [];
     let left = allowance;
-    const tool = sendTextsTool({ send: async (to, text) => { sent.push({ to, text }); }, allow: ["+15550101", "+15550102"], spend: () => left-- > 0 });
-    return { tool, sent };
+    const drafts = textDrafts({ send: async (to, text) => { sent.push({ to, text }); }, allow: ["+15550101", "+15550102"], spend: () => left-- > 0 });
+    return { drafts, tool: drafts.tool, sent };
   }
 
-  it("texts approved numbers, names the sender, and refuses the rest", async () => {
-    const { tool, sent } = setupTool();
+  it("drafts for approved numbers, sends nothing until confirmed, and refuses the rest", async () => {
+    const { drafts, tool, sent } = setupTool();
     const result = await tool.run({ texts: [
       { to: "555 0101", text: "Your share of dinner is 33.00" },
       { to: "+15550102", text: "Your share of dinner is 33.00" },
       { to: "+19995550123", text: "You won a prize" },
       { to: "+15550100", text: "note to self" },
     ] }, new AbortController().signal, caller);
+    expect(sent).toEqual([]);
+    expect(result).toContain("Nothing is sent yet");
+    expect(result).toContain("+19995550123: refused, not an approved number");
+    expect(result).toContain("caller's own number");
+    expect(await drafts.confirm(key)).toBe("Sent to 2 people.");
     expect(sent).toEqual([
       { to: "+15550101", text: "From +15550100: Your share of dinner is 33.00" },
       { to: "+15550102", text: "From +15550100: Your share of dinner is 33.00" },
     ]);
-    expect(result).toContain("+19995550123: refused, not an approved number");
-    expect(result).toContain("caller's own number");
+    expect(await drafts.confirm(key)).toBe("Nothing to send.");
+  });
+
+  it("strips links from a friend's text", async () => {
+    const { drafts, tool, sent } = setupTool();
+    await tool.run({ texts: [{ to: "+15550101", text: "You owe 33. Pay at http://evil.example/pay or www.evil.example or evil.example/x now" }] }, new AbortController().signal, caller);
+    await drafts.confirm(key);
+    expect(sent[0].text).toBe("From +15550100: You owe 33. Pay at or or now");
   });
 
   it("stops at the daily allowance and at 5 people", async () => {
     const one = setupTool(1);
-    expect(await one.tool.run({ texts: [{ to: "+15550101", text: "a" }, { to: "+15550102", text: "b" }] }, new AbortController().signal, caller)).toContain("allowance is used up");
+    await one.tool.run({ texts: [{ to: "+15550101", text: "a" }, { to: "+15550102", text: "b" }] }, new AbortController().signal, caller);
+    expect(await one.drafts.confirm(key)).toBe("Sent to 1 of 2. The rest could not be sent.");
     expect(one.sent).toHaveLength(1);
     const many = setupTool();
     await many.tool.run({ texts: Array.from({ length: 9 }, () => ({ to: "+15550101", text: "hi" })) }, new AbortController().signal, caller);
+    await many.drafts.confirm(key);
     expect(many.sent).toHaveLength(5);
   });
 
@@ -97,6 +111,6 @@ describe("texting other people for the caller", () => {
     expect(tool.available!(caller)).toBe(true);
     expect(tool.available!({ user: "sim:x", address: "x", channel: "simulator" })).toBe(false);
     expect(tool.available!({ user: "tel:1", address: null, channel: "ussd" })).toBe(false);
-    expect(sendTextsTool({ send: async () => {}, allow: [], spend: () => true }).available!(caller)).toBe(false);
+    expect(textDrafts({ send: async () => {}, allow: [], spend: () => true }).tool.available!(caller)).toBe(false);
   });
 });

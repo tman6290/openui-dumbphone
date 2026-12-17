@@ -109,13 +109,16 @@ A keypad phone cannot run anything in the background, so the server keeps the cl
 | `text me the weather every morning at 7` | At 7 the model looks it up and texts a fresh menu, daily for 14 days |
 | `remember I live in Lisbon` | Later answers use it, on this call and the next |
 | `what have I scheduled` / `cancel item 2` | Lists or cancels |
-| `split 99 between me and 2 friends and text them` | Each friend's phone gets their share, signed with the sender's number |
+| `split 99 between me and 2 friends and text them` | The phone asks `Send to 2 people? 1.Send 2.Cancel`. On `1`, each friend gets their share, signed with the sender's number |
+| `STOP` | Erases that number's reminders and saved details. No model involved |
 
 The model reaches these through five tools: `schedule`, `list_scheduled`, `cancel_scheduled`, `remember`, `forget_all`. Each one acts for the caller on the line and nobody else: a reminder goes to the number that asked. Scheduling needs a line that can receive a text, so it is offered over SMS and in the simulator, and left out on a carrier USSD call. A scheduled answer lands in the caller's own conversation, so replying with a digit opens that menu item.
 
-Texting other people (`send_texts`, in `src/sms.ts`) reaches numbers on `SMS_ALLOW` and no others, 5 people per answer and `DAILY_TEXTS` (40) a day, so the service cannot be turned on strangers.
+Texting other people (`send_texts`, in `src/sms.ts`) reaches numbers on `SMS_ALLOW` and no others, 5 people per answer and `DAILY_TEXTS` (40) a day, so the service cannot be turned on strangers. The model only drafts the texts. Code draws the confirmation screen and sends on the caller's `1`, and it strips links from every draft.
 
-Set `LOCAL_TZ` (such as `Europe/Lisbon`) so "at 7" means 7 where the callers live. Jobs and memory live in `data/agent.json`. One caller may hold 5 scheduled items.
+A web page the model reads could carry orders of its own. Once an answer has used a lookup, the model can no longer draft texts, set reminders or save facts in that answer (`src/llm.ts`). The caller asks for the action in a new message.
+
+Set `LOCAL_TZ` (such as `Europe/Lisbon`) so "at 7" means 7 where the callers live. Jobs and memory live in `data/agent.json`. One caller may hold 5 scheduled items, and the server 100 in all.
 
 ## On a real network
 
@@ -126,6 +129,8 @@ Set `LOCAL_TZ` (such as `Europe/Lisbon`) so "at 7" means 7 where the callers liv
 3. Dial the code in their phone simulator.
 
 A live short code on a carrier needs carrier approval. The code path is identical.
+
+A USSD request names the caller's number in a plain field, so anyone who can reach `/ussd` can claim any number. Memory stays off on this route unless you set `USSD_KEY` and give the gateway the callback `https://your-host/ussd?key=<that value>`.
 
 ### A real handset today, over SMS
 
@@ -143,7 +148,7 @@ curl -u "$SMS_GATE_USER:$SMS_GATE_PASS" -H "Content-Type: application/json" \
 
 4. Text `hi` from any phone to the Android's number. The menu comes back as a text. Reply with a digit, or type a question.
 
-The server keeps SMS off until both `SMS_GATE_SIGNING_KEY` and `SMS_ALLOW` are set. Without the key, anyone who finds the URL could make the Android text any number. `SMS_OPEN=1` answers any sender, for a public demo. Set `PUBLIC_PATHS=/sms` so the tunnel reaches the webhook and nothing else. Code: `src/sms.ts`.
+The server keeps SMS off until both `SMS_GATE_SIGNING_KEY` and `SMS_ALLOW` are set. Without the key, anyone who finds the URL could make the Android text any number. `SMS_OPEN=1` answers any sender, for a public demo. Set `PUBLIC_PATHS=/sms` so the tunnel reaches the webhook and nothing else. Keep the Android's own number off `SMS_ALLOW` and put it in `SMS_SELF`, so the service can never text itself in a loop. Senders that are short codes or names get no answer. Code: `src/sms.ts`.
 
 ## Limits
 
@@ -155,9 +160,22 @@ The server holds paid keys, so it rations them (`src/limits.ts`):
 | `DAILY_QUESTIONS` | 300 | Model answers per day, all callers |
 | `DAILY_LOOKUPS` | 100 | Paid Monid lookups per day |
 | `DAILY_TEXTS` | 40 | Texts sent to other people per day |
+| `SMS_HOURLY_PER_NUMBER` | 30 | Texts of any kind to one number per hour |
+| `SMS_DAILY_TOTAL` | 300 | Texts of any kind per day |
 | `PUBLIC_PATHS` | all | Paths a request through a proxy or tunnel may reach |
+| `HOST` | `127.0.0.1` | Address the server listens on. `0.0.0.0` for a public deploy |
+| `SIMULATOR_OPEN` | off | `1` gives remote browsers the simulator's side panel and inbox |
 
-One answer may use 4 lookups at most, 2 per round. The server holds 500 calls at once, cuts typed input at 160 characters and sends the model the last 6 turns. A model stream that stalls for 60 seconds is retried once, then the caller gets a screen with `Try again`. Requests from the machine the server runs on skip the per-caller limit.
+One answer may use 4 lookups at most, 2 per round. The server holds 500 calls at once, cuts typed input at 160 characters and sends the model the last 6 turns. A model stream that stalls for 60 seconds is retried once, then the caller gets a screen with `Try again`. Requests from the machine the server runs on skip the per-caller limit. A request that names another website as its origin is refused.
+
+## What the service keeps, and where it goes
+
+- `data/agent.json` holds phone numbers, reminder text and the facts callers asked it to remember. The file is readable by its owner alone. Facts go 30 days after their last change, a finished reminder goes at once, and `STOP` erases a number's entries. Delete `data/` when a demo ends.
+- Each question travels to the model provider (OpenUI Cloud, and Google Gemini when the backup key is set) together with that caller's saved facts and any friend's number they typed. Free model tiers may keep prompts.
+- Lookups go to Monid. Texts and phone numbers pass through the sms-gate.app cloud and the Android's carrier.
+- Logs hold errors, with no message text or phone numbers.
+
+Use made-up names and numbers in a public demo.
 
 ## Keys
 

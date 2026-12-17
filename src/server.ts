@@ -11,7 +11,8 @@ import { openAiCompatible, recorded, type Tool } from "./llm.js";
 import { LIVE_DATA_NOTE, monidTools } from "./monid.js";
 import { HOME, HOME_LIVE, library, systemPrompt } from "./prompt.js";
 import { Session, type CallerContext, type Model } from "./session.js";
-import { TEXT_OTHERS_NOTE, sendTextsTool, smsGateSender, smsGateway } from "./sms.js";
+import { timingSafeEqual } from "node:crypto";
+import { TEXT_OTHERS_NOTE, keyOf, sameNumber, smsGateSender, smsGateway, textDrafts } from "./sms.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
@@ -24,6 +25,12 @@ const HEADERS = {
   "referrer-policy": "no-referrer",
   "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
 };
+
+/**
+ * The address to listen on. This machine alone by default: on a shared Wi-Fi, every other
+ * device could otherwise open the simulator. Set HOST=0.0.0.0 for a deliberate public deploy.
+ */
+export const bindHost = (env: Record<string, string | undefined>) => env.HOST?.trim() || "127.0.0.1";
 
 class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -113,6 +120,8 @@ export function createApp(cfg: AppConfig = {}) {
     dailyQuestions: num("DAILY_QUESTIONS", 300),
     dailyLookups: num("DAILY_LOOKUPS", 100),
     dailyTexts: num("DAILY_TEXTS", 40),
+    hourlyPerNumber: num("SMS_HOURLY_PER_NUMBER", 30),
+    dailyOutbound: num("SMS_DAILY_TOTAL", 300),
   });
 
   // SMS: the same menus through an Android phone running SMS Gateway for Android.
@@ -120,7 +129,17 @@ export function createApp(cfg: AppConfig = {}) {
   const smsAllow = (env.SMS_ALLOW ?? "").split(",").map((n) => n.trim()).filter(Boolean);
   const smsKey = env.SMS_GATE_SIGNING_KEY || "";
   const smsOpen = env.SMS_OPEN === "1";
-  const smsSend = cfg.sendSms ?? (smsUser && smsPass ? smsGateSender(smsUser, smsPass, env.SMS_GATE_URL || undefined) : null);
+  // The Android's own number. Texting it, or answering it, would loop until the SIM is empty.
+  const smsSelf = (env.SMS_SELF ?? "").trim();
+  const rawSend = cfg.sendSms ?? (smsUser && smsPass ? smsGateSender(smsUser, smsPass, env.SMS_GATE_URL || undefined) : null);
+  // Every text that leaves passes here: replies, reminders and texts to friends alike.
+  const smsSend = rawSend
+    ? async (to: string, text: string) => {
+        if (smsSelf && sameNumber(smsSelf, to)) throw new Error("not sent: that is the gateway's own number");
+        if (!limits.outbound(keyOf(to))) throw new Error("not sent: outbound text cap reached");
+        await rawSend(to, text);
+      }
+    : null;
 
   // With a Monid key the model can look up live data (web search and any data API Monid lists).
   const monidKey = env.MONID_API_KEY || "";
@@ -129,13 +148,15 @@ export function createApp(cfg: AppConfig = {}) {
     ? monidTools({ apiKey: monidKey, maxUsdPerCall: num("MONID_MAX_USD", 0.06) }).map((t) => ({
         ...t,
         // Every lookup costs money, so each one draws on the day's budget.
+        outside: true,
         run: (args, signal) => (limits.lookup() ? t.run(args, signal) : Promise.resolve("Lookups are used up for today. Answer from what you know and say it may be out of date.")),
       }))
     : [];
   // Reminders, scheduled questions and memory. Kept in a file so a restart loses nothing.
   const agent = new Agent({ file: env.DATA_DIR ? join(env.DATA_DIR, "agent.json") : cfg.env ? undefined : "data/agent.json", timeZone: env.LOCAL_TZ, now: cfg.now });
   // Texting other people needs a gateway and an allow list: those are the only numbers it can reach.
-  const textOthers = smsSend && smsAllow.length ? [sendTextsTool({ send: smsSend, allow: smsAllow, spend: () => limits.text() })] : [];
+  const drafts = smsSend && smsAllow.length ? textDrafts({ send: smsSend, allow: smsAllow, spend: () => limits.text() }) : null;
+  const textOthers = drafts ? [drafts.tool] : [];
   const tools = [...lookups, ...agent.tools(), ...textOthers];
   const home = live ? HOME_LIVE : HOME;
   const basePrompt = systemPrompt + (live ? "\n" + LIVE_DATA_NOTE : "") + "\n" + AGENT_NOTE;
@@ -164,6 +185,9 @@ export function createApp(cfg: AppConfig = {}) {
         allow: smsAllow,
         signingKey: smsKey || undefined,
         maxChats: MAX_SESSIONS,
+        self: smsSelf || undefined,
+        drafts: drafts ?? undefined,
+        onStop: (key) => agent.erase("sms:" + key),
       });
   }
 
@@ -182,7 +206,18 @@ export function createApp(cfg: AppConfig = {}) {
   }, 60_000);
   sweep.unref();
 
-  async function ussd(params: URLSearchParams, caller: string | null): Promise<string> {
+  // A remote request could claim to be the simulator and store jobs under made-up handsets.
+  // Only this machine's own browser gets the simulator's extras, unless the owner opens them.
+  const simulatorOpen = env.SIMULATOR_OPEN === "1";
+  // USSD carries the phone number as a plain field. Memory is tied to it only when the
+  // gateway proves itself with the secret in its callback address: /ussd?key=...
+  const ussdKey = env.USSD_KEY || "";
+  const keyMatches = (given: string) => {
+    const a = Buffer.from(given), b = Buffer.from(ussdKey);
+    return Boolean(ussdKey) && a.length === b.length && timingSafeEqual(a, b);
+  };
+
+  async function ussd(params: URLSearchParams, caller: string | null, local: boolean, key: string): Promise<string> {
     const id = (params.get("sessionId") ?? "").slice(0, 100);
     const text = (params.get("text") ?? "").slice(0, 2000);
     if (!id) return "END Missing sessionId";
@@ -192,10 +227,10 @@ export function createApp(cfg: AppConfig = {}) {
       // Calls that never asked anything give up their place first, so idle dials cannot fill the server.
       if (calls.size >= MAX_SESSIONS) for (const [key, c] of calls) if (c.session.atHome) { calls.delete(key); if (calls.size < MAX_SESSIONS) break; }
       if (calls.size >= MAX_SESSIONS) return `END ${BUSY}`;
-      const simulator = params.get("simulator") === "1";
+      const simulator = params.get("simulator") === "1" && (local || simulatorOpen);
       const phone = (params.get("phoneNumber") ?? "").slice(0, 60);
       // The simulator's handset id stands in for a phone number, so memory and reminders work there too.
-      const who: CallerContext = simulator ? { user: phone ? "sim:" + phone : null, address: phone || null, channel: "simulator" } : { user: phone ? "tel:" + phone : null, address: null, channel: "ussd" };
+      const who: CallerContext = simulator ? { user: phone ? "sim:" + phone : null, address: phone || null, channel: "simulator" } : { user: phone && keyMatches(key) ? "tel:" + phone : null, address: null, channel: "ussd" };
       call = { session: newSession(caller, DEADLINE, who), seen: "", simulator };
       calls.set(id, call);
       // Dialling *code*1# arrives as a first request that already carries input.
@@ -220,6 +255,8 @@ export function createApp(cfg: AppConfig = {}) {
     const who: CallerContext = { user: job.user, address: job.address, channel: job.channel };
     if (job.channel === "sms") {
       if (!sms) return;
+      // The owner may have taken the number off the list since the job was set.
+      if (smsAllow.length && !smsAllow.some((n) => sameNumber(n, job.address))) { agent.dropJobs(job.user); return; }
       // A scheduled question spends a model answer, so it passes the same limits as a typed one.
       if (job.kind === "note") void sms.push(job.address, { note: `Reminder: ${job.text}` });
       else void sms.push(job.address, { question: job.text });
@@ -250,12 +287,21 @@ export function createApp(cfg: AppConfig = {}) {
       try { url = new URL(req.url ?? "/", "http://x"); } catch { throw new HttpError(400, "Bad request"); }
       path = url.pathname;
       if (publicPaths.length && forwarded(req) && !publicPaths.includes(path)) { res.writeHead(404, HEADERS).end("Not found"); return; }
+      // A page on another site, open in this machine's browser, can post here and would count
+      // as local. Browsers name the sending site, so such requests are turned away.
+      const origin = String(req.headers.origin ?? "");
+      if (origin && path !== "/sms") {
+        let host = "";
+        try { host = new URL(origin).host; } catch { /* "null" and other non-sites */ }
+        if (!host || host !== req.headers.host) throw new HttpError(403, "Cross-site request refused");
+      }
+      const local = callerOf(req) === null;
       if (req.method === "POST" && path === "/ussd") {
         const raw = await readBody(req);
         let params: URLSearchParams;
         try { params = (req.headers["content-type"] ?? "").includes("json") ? new URLSearchParams(JSON.parse(raw || "{}")) : new URLSearchParams(raw); }
         catch { throw new HttpError(400, "Bad body"); }
-        const out = await ussd(params, callerOf(req));
+        const out = await ussd(params, callerOf(req), local, url.searchParams.get("key") ?? "");
         res.writeHead(200, { ...HEADERS, "content-type": "text/plain; charset=utf-8" }).end(out);
         return;
       }
@@ -276,8 +322,8 @@ export function createApp(cfg: AppConfig = {}) {
       // Texts that arrived for a simulator handset. The handset id is its only key.
       if (req.method === "GET" && path === "/inbox") {
         const phone = url.searchParams.get("phone") ?? "";
-        const texts = inbox.get(phone) ?? [];
-        inbox.delete(phone);
+        const texts = local || simulatorOpen ? inbox.get(phone) ?? [] : [];
+        if (texts.length) inbox.delete(phone);
         res.writeHead(200, { ...HEADERS, "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ texts }));
         return;
       }
@@ -304,7 +350,11 @@ export function createApp(cfg: AppConfig = {}) {
     if (publicPaths.length) log(`Public paths       ${publicPaths.join(", ")}`);
   }
 
-  return { handler, banner, smsOn: Boolean(sms), agent, sms, close: () => { clearInterval(sweep); agent.stop(); } };
+  /** Keeps the map of waiting simulator texts small. */
+  const tidy = setInterval(() => { if (inbox.size > 200) inbox.clear(); }, 60_000);
+  tidy.unref();
+
+  return { handler, banner, smsOn: Boolean(sms), agent, sms, close: () => { clearInterval(sweep); clearInterval(tidy); agent.stop(); } };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -314,5 +364,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.on("uncaughtException", (err) => console.error("uncaught exception", err));
   const port = Number(process.env.PORT ?? 3000);
   const app = createApp();
-  createServer((req, res) => void app.handler(req, res)).listen(port, () => app.banner(port));
+  const host = bindHost(process.env);
+  createServer((req, res) => void app.handler(req, res)).listen(port, host, () => {
+    app.banner(port);
+    if (host !== "127.0.0.1") console.log(`Listening on        ${host} (reachable from other machines)`);
+  });
 }
