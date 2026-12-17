@@ -14,9 +14,11 @@ try { process.loadEnvFile(); } catch { /* no .env file */ }
 const PORT = Number(process.env.PORT ?? 3000);
 const LIMIT = Number(process.env.USSD_LIMIT ?? 160);
 const DEADLINE = Number(process.env.USSD_DEADLINE_MS ?? 4500);
-const apiKey = process.env.LLM_API_KEY ?? process.env.OPENAI_API_KEY ?? process.env.THESYS_API_KEY ?? "";
-const baseUrl = process.env.LLM_BASE_URL ?? process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1";
-const modelName = process.env.LLM_MODEL ?? "gpt-4.1-mini";
+// OpenUI Cloud is the default (free models, key from `npx @openuidev/cli generate-api-key`).
+// Any OpenAI-compatible endpoint works through LLM_BASE_URL + LLM_API_KEY + LLM_MODEL.
+const apiKey = process.env.LLM_API_KEY || process.env.THESYS_API_KEY || "";
+const baseUrl = process.env.LLM_BASE_URL || "https://api.thesys.dev/v1";
+const modelName = process.env.LLM_MODEL || "google/gemini-4-hydrogen-free";
 
 const model = apiKey ? openAiCompatible({ baseUrl, apiKey, model: modelName, system: systemPrompt }) : recorded();
 

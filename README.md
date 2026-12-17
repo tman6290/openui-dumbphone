@@ -1,0 +1,117 @@
+# OpenUI on a dumb phone
+
+Generative UI on a phone with no apps, no browser and no internet.
+
+The model answers in **OpenUI Lang**, using OpenUI's standard component library, unmodified. This project is a renderer that draws that answer as **USSD menus**: the `*123#` screens every GSM phone since the 1990s can show. Tabs become numbered options. Forms ask one question per screen. Charts become text bars. Every screen fits 160 characters.
+
+The same response renders in OpenUI's React renderer. The simulator shows both at once.
+
+![Tokyo weekend on a keypad phone and in a browser](docs/tokyo.png)
+
+## Why
+
+About three billion people use phones that cannot run a chat app. USSD works on all of them, costs the caller nothing in most markets and needs no data connection. A chat window does not fit on that screen. A UI language does: structure survives the trip to 160 characters much better than paragraphs do.
+
+## Try it
+
+```bash
+git clone <this repo> && cd openui-dumbphone
+npm install
+cp .env.example .env        # add a key, or skip this for the offline demo
+npm start                   # http://localhost:3000
+```
+
+Dial `*384#` on the handset and press SEND. Then pick an option or type a question.
+
+Without a key the server replays two recorded answers (Tokyo weekend, bill split) so you can see the pipeline run. With a key every answer comes live from the model:
+
+```bash
+npx @openuidev/cli@latest generate-api-key   # free OpenUI Cloud key, written to .env
+```
+
+Any OpenAI-compatible endpoint also works through `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL`.
+
+## How a keypress travels
+
+```
+handset ──USSD──> mobile network ──HTTP POST /ussd──> this server
+                                                        │
+                                   model streams OpenUI Lang (standard library prompt)
+                                                        │
+                               @openuidev/lang-core runtime: parse, state, actions
+                                                        │
+                                  compile to screens ─> paginate to 160 GSM-7 chars
+                                                        │
+handset <──USSD── mobile network <──"CON 1.Saturday 2.Sunday ..."
+```
+
+1. **OpenUI does the language work.** `createRendererRuntime` from `@openuidev/lang-core/runtime` parses the stream, holds `$state` and form values, and runs actions (`@ToAssistant`, `@Set`, `@OpenUrl`). It is the same runtime the Vue, Svelte and Angular renderers use. The prompt comes from `openuiLibrary.prompt()` with a short preamble that asks for brevity.
+2. **`src/compile.ts`** maps the element tree to screens. Sections that fit on the current screen open in place. Sections that do not fit become numbered options.
+3. **`src/layout.ts`** packs screens into pages of 160 GSM-7 characters and adds `0.Back` and `9.More`.
+4. **`src/session.ts`** tracks where the caller stands, runs the form wizard and turns button presses into the next model turn.
+5. **`src/server.ts`** speaks the Africa's Talking USSD callback format. The simulator calls the same endpoint.
+
+## Component mapping
+
+| OpenUI component | On the keypad |
+| --- | --- |
+| `Stack`, `Card` | Content in order. A `Card` with a `CardHeader` becomes a section. |
+| `Tabs`, `Accordion`, `Carousel`, `Modal` | One numbered option per item. |
+| `Steps` | Numbered options that open each step. |
+| `TextContent`, `MarkDownRenderer`, `CodeBlock` | Plain text. Markdown is stripped. |
+| `Callout`, `TextCallout` | One line. Warnings start with `!`. |
+| `Table` | Two columns: `key: value` lines. More: one option per row, columns inside. |
+| `BarChart`, `LineChart`, `AreaChart`, `RadarChart` | `Oct ===== 120` bars per series. |
+| `PieChart`, `RadialChart`, `SingleStackedBarChart` | Bars with percentages. |
+| `Form` | A wizard: one field per screen, then a review screen with the form's buttons. |
+| `Input`, `TextArea` | Typed reply. `required`, `min`, `max`, `minLength`, `email`, `pattern` are enforced. |
+| `Select`, `RadioGroup`, `Chips`, `OptionCards` | Numbered choices. |
+| `CheckBoxGroup`, `SwitchGroup`, multi `Chips` | `[x]` toggles and a Done option. |
+| `DatePicker` | `DDMMYYYY`, digits only. Ranges ask twice. |
+| `Slider` | A number inside the slider's range. |
+| `Button`, `Buttons`, `IconButton` | Numbered options that run the OpenUI action. |
+| `ListBlock`, `EntityList`, `TagBlock` | Lines. List items with an action become options. |
+| Card blocks (`Snippet`, `Overview`, `Context`, `Composite`, `Visual`) | One line or one section per card. |
+| `Image`, `ImageBlock`, `ImageGallery` | `[img: alt text]`. |
+| Anything new | Its text, in prop order. |
+
+Text is folded into the GSM 7-bit alphabet first (`src/gsm.ts`). One emoji would switch the whole screen to UCS-2 and halve the budget.
+
+## Streaming over USSD
+
+USSD is request and response, and gateways give up after a few seconds. The server holds each reply until a full screen has streamed in or `USSD_DEADLINE_MS` passes, then sends what it has with `9.More`. The caller reads screen one while the model writes screen three.
+
+## On a real network
+
+`POST /ussd` accepts the Africa's Talking callback (`sessionId`, `phoneNumber`, `serviceCode`, `text`) and answers `CON ...`. To put it behind their gateway:
+
+1. Deploy this server somewhere public (a `Dockerfile` is included) or open a tunnel to `localhost:3000`.
+2. In the Africa's Talking sandbox, create a USSD channel and set the callback URL to `https://your-host/ussd`.
+3. Dial the code in their phone simulator.
+
+A live short code on a carrier needs carrier approval. The code path is identical.
+
+## Keys
+
+| Key | Does |
+| --- | --- |
+| `1` to `8` | Pick an option |
+| `9` | More |
+| `0` | Back |
+| `00` | Home |
+| `#` | Skip an optional field |
+| any text | Ask the model a new question |
+
+## Tests
+
+```bash
+npm test
+```
+
+The suite crawls every reachable screen of a response that uses the whole standard library and checks each one stays inside 160 GSM-7 characters. It also walks a seven-field form with every input type and checks the values the model receives.
+
+## Built with
+
+[OpenUI](https://github.com/thesysdev/openui) (`@openuidev/lang-core`, `@openuidev/react-lang`, `@openuidev/react-ui`), Node 22, TypeScript. The LCD font is VT323 (SIL Open Font License).
+
+MIT licence.
