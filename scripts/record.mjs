@@ -18,15 +18,28 @@ await page.goto(URL_, { waitUntil: "networkidle0" });
 await page.evaluate(() => document.fonts.ready);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const caption = (html) => { stamp(html.replace(/<[^>]+>/g, "")); return page.evaluate((h) => window.setCaption(h), html); };
 const body = () => page.$eval("#view", (v) => v.textContent);
+const caption = (html) => { stamp(html.replace(/<[^>]+>/g, "")); return page.evaluate((h) => window.setCaption(h), html); };
 const key = async (k, pause = 260) => { await page.keyboard.press(k); await sleep(pause); };
 const type = async (text, per = 150) => { for (const ch of text) await key(ch, per); };
 const send = () => key("Enter", 0);
 /** Wait until the handset shows a reply that is not the "running" screen and contains `text`. */
 const screen = (text, timeout = 30000) =>
   page.waitForFunction((t) => { const v = document.getElementById("view"); return !v.classList.contains("center") && v.textContent.includes(t); }, { timeout }, text);
-const done = () => page.waitForFunction(() => document.getElementById("mLive").hidden, { timeout: 60000 });
+const waitModel = () => page.waitForFunction(() => document.getElementById("mLive").hidden, { timeout: 60000 });
+/** Wait for the model. If the phone got a partial screen meanwhile, press 9 for the rest, as a caller would. */
+const done = async () => {
+  for (let i = 0; i < 4; i++) {
+    await sleep(350);
+    await waitModel();
+    const text = await body();
+    if (!/Thinking\.\.\.|\n\.\.\.\n/.test(text)) return;
+    await sleep(700);
+    await key("9", 450); await send();
+    await sleep(400);
+    await screen("");
+  }
+};
 /** Press the digit of the first option whose label matches. */
 const pick = async (re) => {
   const text = await body();
