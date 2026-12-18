@@ -233,6 +233,8 @@ export function openAiCompatible(cfg: ModelConfig): Model {
           }
           event.ms = Date.now() - started;
           onTool?.(event);
+          // Names only: what a tool was asked stays out of the log.
+          console.log(`${new Date().toISOString()} tool: ${c.name} ${event.status} in ${event.ms} ms${event.status === "failed" ? ` (${result.slice(13, 90)})` : ""}`);
           return result;
         }),
       );

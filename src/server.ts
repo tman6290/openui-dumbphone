@@ -183,6 +183,7 @@ export function createApp(cfg: AppConfig = {}) {
         // Nothing times out on SMS, so each text waits for a full first screen.
         newSession: (key, from) => newSession("sms:" + key, num("SMS_DEADLINE_MS", 90_000), { user: "sms:" + key, address: from, channel: "sms" }),
         send: smsSend,
+        log,
         allow: smsAllow,
         signingKey: smsKey || undefined,
         maxChats: MAX_SESSIONS,
@@ -254,6 +255,7 @@ export function createApp(cfg: AppConfig = {}) {
   };
   function deliver(job: Job) {
     const who: CallerContext = { user: job.user, address: job.address, channel: job.channel };
+    log(`${new Date().toISOString()} agent: ${job.kind} due for ..${job.address.slice(-2)} on ${job.channel}`);
     if (job.channel === "sms") {
       if (!sms) return;
       // The owner may have taken the number off the list since the job was set.

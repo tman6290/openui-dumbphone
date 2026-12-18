@@ -9,6 +9,8 @@ import type { Tool } from "./llm.js";
 import type { Session } from "./session.js";
 
 export interface SmsConfig {
+  /** Where the in and out lines go. null keeps them quiet. */
+  log?: ((line: string) => void) | null;
   newSession: (key: string, from: string) => Session;
   /** Delivers one text. The default posts to the SMS Gateway for Android cloud API. */
   send: (to: string, text: string) => Promise<void>;
@@ -105,6 +107,9 @@ export function smsGateway(cfg: SmsConfig) {
     return sig.length === want.length && timingSafeEqual(Buffer.from(sig), Buffer.from(want));
   }
 
+  /** A line for the owner's log: the last two digits of the number and the start of the text. */
+  const note = (line: string) => { if (cfg.log !== null) (cfg.log ?? console.log)(`${new Date().toISOString()} sms: ${line}`); };
+
   /** One text in, one text out. Texts from one number are answered in order. */
   function receive(from: string, text: string): Promise<void> {
     const key = keyOf(from);
@@ -128,6 +133,7 @@ export function smsGateway(cfg: SmsConfig) {
     c.queue = c.queue
       .then(async () => {
         const input = text.trim();
+        note(`in  ..${key.slice(-2)} ${JSON.stringify(input.slice(0, 40))}`);
         let screen: string;
         // Texts to other people leave only after the caller presses 1 on a screen this code drew.
         if (cfg.drafts?.pending(key)?.prompted) {
@@ -151,6 +157,7 @@ export function smsGateway(cfg: SmsConfig) {
           return;
         }
         await cfg.send(from, screen);
+        note(`out ..${key.slice(-2)} ${JSON.stringify(screen.slice(0, 60))}`);
       })
       .catch((err) => console.error("sms", String(err?.message ?? err)));
     return c.queue;
