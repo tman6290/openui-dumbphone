@@ -268,7 +268,16 @@ const PHONE = (() => {
   try { let id = localStorage.getItem("handset"); if (!id) localStorage.setItem("handset", (id = make())); return id; } catch { return make(); }
 })();
 
-function draw() {
+// A full 160-character screen can run to more rows than the LCD holds. Shrink the type a
+// step at a time until every row shows, the way a handset picks a smaller font for long texts.
+function fit(view) {
+  view.style.fontSize = "";
+  for (let size = 1; view.scrollHeight > view.clientHeight + 1 && size > 0.62; ) view.style.fontSize = (size -= 0.04) + "em";
+}
+
+function draw() { paint(); fit($("view")); }
+
+function paint() {
   const view = $("view"), inCall = S.mode === "ussd" || S.mode === "ended";
   // A text that arrived takes over the screen until a key is pressed, as on a real handset.
   if (S.sms) {
