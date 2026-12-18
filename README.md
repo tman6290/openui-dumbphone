@@ -64,7 +64,7 @@ handset <──USSD── mobile network <──"CON 1.Saturday 2.Sunday ..."
 | `BarChart`, `LineChart`, `AreaChart`, `RadarChart` | `Oct ===== 120` bars per series. |
 | `PieChart`, `RadialChart`, `SingleStackedBarChart` | Bars with percentages. |
 | `Form` | A wizard: one field per screen, then a review screen with the form's buttons. |
-| `Input`, `TextArea` | Typed reply. `required`, `min`, `max`, `minLength`, `email`, `pattern` are enforced. |
+| `Input`, `TextArea` | Typed reply. `required`, `min`, `max`, `minLength` and `email` are enforced. `pattern` is ignored: a model-written regular expression could stall the server. |
 | `Select`, `RadioGroup`, `Chips`, `OptionCards` | Numbered choices. |
 | `CheckBoxGroup`, `SwitchGroup`, multi `Chips` | `[x]` toggles and a Done option. |
 | `DatePicker` | `DDMMYYYY`, digits only. Ranges ask twice. |
@@ -173,7 +173,7 @@ One answer may use 4 lookups at most, 2 per round. The server holds 500 calls at
 - `data/agent.json` holds phone numbers, reminder text and the facts callers asked it to remember. The file is readable by its owner alone. Facts go 30 days after their last change, a finished reminder goes at once, and `STOP` erases a number's entries. Delete `data/` when a demo ends.
 - Each question travels to the model provider (OpenUI Cloud, and Google Gemini when the backup key is set) together with that caller's saved facts and any friend's number they typed. Free model tiers may keep prompts.
 - Lookups go to Monid. Texts and phone numbers pass through the sms-gate.app cloud and the Android's carrier.
-- Logs hold errors, with no message text or phone numbers.
+- Logs hold errors, tool names, and one line per text in or out: the last two digits of the number and the first 40 to 60 characters of the text. Turn them off or clear them after a public demo.
 
 Use made-up names and numbers in a public demo.
 

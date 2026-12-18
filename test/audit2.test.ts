@@ -209,7 +209,7 @@ describe("S5: outbound texts", () => {
     const { app } = await start({ env: { SMS_OPEN: "1", SMS_SELF: "+15550999" }, sendSms: async (to) => { sent.push(to); } });
     app.sms!.webhook(event("s1", "+1 555 0999", "hi"), {});
     app.sms!.webhook(event("s2", "40404", "hi"), {});
-    app.sms!.webhook(event("s3", "MTN-Promo", "hi"), {});
+    app.sms!.webhook(event("s3", "Promo-Deals", "hi"), {});
     app.sms!.webhook(event("s4", "+15550100", "hi"), {});
     await wait(300);
     expect(sent).toEqual(["+15550100"]);

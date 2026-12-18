@@ -50,7 +50,7 @@ const HINT = "0 back, 00 home, or type a question.";
 const digits = (n: string) => n.replace(/\D/g, "").replace(/^0+/, "");
 /** One person's key, whichever way their number was written. */
 export const keyOf = (n: string) => digits(n).slice(-10);
-/** A real handset. Short codes and named senders ("MTN", "40404") are bulk mail or machines. */
+/** A real handset. Short codes and named senders ("PROMO", "40404") are bulk mail or machines. */
 const isPhone = (n: string) => /^\+?[\d\s().-]+$/.test(n.trim()) && digits(n).length >= 7;
 const STOP = /^(stop|stop all|forget|forget me|unsubscribe)[.!]?$/i;
 const STOPPED = "Stopped. Your reminders and saved details are erased. Text again to start over.";
