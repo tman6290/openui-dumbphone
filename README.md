@@ -2,9 +2,7 @@
 
 AI answers on a phone that has no browser. Built with [OpenUI](https://github.com/thesysdev/openui).
 
-<!-- DEMO VIDEO: replace this comment with the line below once the video is uploaded.
-**[Watch the one-minute demo](VIDEO_URL)**
--->
+**[Watch the one-minute demo](https://youtu.be/ZTUuC0BzTN0)**
 
 The model answers in **OpenUI Lang**, using OpenUI's standard component library, unmodified. This project is a renderer that draws that answer as **USSD menus**: the `*123#` screens every GSM phone since the 1990s can show. Tabs become numbered options. Forms ask one question per screen. Charts become text bars. Every screen fits 160 characters.
 
